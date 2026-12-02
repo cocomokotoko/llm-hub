@@ -24,6 +24,22 @@ python main.py list
 python main.py chat <model-bestandsnaam>
 ```
 
+## API-sleutels
+
+Sleutels worden gehasht (SHA-256) opgeslagen in de database; je ziet de
+volledige sleutel alleen één keer bij het aanmaken.
+
+```bash
+# Een nieuwe sleutel aanmaken
+python main.py key create mijnsleutel
+
+# Sleutels tonen (alleen prefix, status en aanmaakdatum)
+python main.py key list
+
+# Een sleutel intrekken met zijn prefix (eerste 8 tekens)
+python main.py key revoke llmh_Ab1
+```
+
 ## Database
 
 Eén SQLite-bestand: `~/.llm_hub/memory.db`
@@ -34,6 +50,7 @@ Eén SQLite-bestand: `~/.llm_hub/memory.db`
 | kv       | key/value-feiten                    |
 | notes    | vrije tekst-notities                |
 | vectors  | embeddings als JSON + cosine search |
+| api_keys | gehashte API-sleutels               |
 
 Het model mag via de `sql`-tool elke SQL-query draaien: SELECT, INSERT,
 UPDATE, DELETE en CREATE. Er is geen sandbox: dit is bewust "alles mag",
