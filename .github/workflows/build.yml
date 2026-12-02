@@ -20,6 +20,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Compute version
+        id: ver
+        shell: bash
+        run: echo "VERSION=$(python -c 'import version; print(version.APP_VERSION)')" >> $GITHUB_OUTPUT
+
       - name: Install build tools
         run: pip install pyinstaller
 
@@ -29,10 +34,10 @@ jobs:
       - name: Publish release with exe
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: LLM Hub v1.1.${{ github.run_number }} (Windows)
+          tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
+          name: LLM Hub v${{ steps.ver.outputs.VERSION }} (Windows)
           body: |
-            Nieuwste versie - Windows .exe met startscherm en auto-update.
+            Nieuwste versie - Windows .exe met modern startscherm, presets en auto-update.
 
             Download LLMHub.exe hieronder en start met dubbelklikken.
           files: dist/LLMHub.exe

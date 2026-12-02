@@ -1,71 +1,201 @@
 #!/usr/bin/env python3
 """LLM Hub startscherm - nieuwste versie - Windows .exe met auto-update.
 
-Grafische frontend (Tkinter), gecompileerd naar LLMHub.exe met
-build_windows.bat. Bij het opstarten en via de knop wordt gecontroleerd
-op een nieuwere versie (auto-update, updater.py).
+Moderne grafische frontend (Tkinter): paarse header, preset-knoppen,
+modeloverzicht, statusbalk en ingebouwde auto-update. Wordt gecompileerd
+naar LLMHub.exe met GitHub Actions (of lokaal met build_windows.bat).
 """
 
 import threading
 import tkinter as tk
-from tkinter import messagebox, scrolledtext
+from tkinter import scrolledtext, ttk
 
 import apikey
 import db
+import downloader
+import preset
 import updater
 import version
 
+PURPLE = "#6d4aff"
+PURPLE_DARK = "#5a3de6"
+BG = "#f7f6fb"
+TEXT_MUTED = "#6b6b7b"
 
-class StartScreen(tk.Tk):
+PRESET_INFO = {
+    "klein": ("Klein & snel", "Qwen2.5-0.5B - draait op bijna elke pc"),
+    "gebalanceerd": ("Gebalanceerd", "Llama-3.2-1B - beste mix snelheid/kwaliteit"),
+    "kwaliteit": ("Kwaliteit", "TinyLlama-1.1B met 8k-context - betere antwoorden"),
+}
+
+
+class LLMHubApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"LLM Hub v{version.APP_VERSION} - Windows")
-        self.geometry("620x440")
-        self._build()
-        self.after(1500, lambda: self._async_check(first_run=True))
+        self.title("LLM Hub - nieuwste versie - Windows")
+        self.geometry("860x560")
+        self.minsize(720, 480)
+        self.configure(bg=BG)
+        self._busy = False
+        self._build_header()
+        self._build_body()
+        self._build_statusbar()
+        self.after(1200, lambda: self._run_bg(updater.check_and_download,
+                                              "Auto-update bij start"))
 
-    def _build(self):
-        bar = tk.Frame(self)
-        bar.pack(fill=tk.X, padx=8, pady=6)
-        tk.Label(bar, text=f"LLM Hub v{version.APP_VERSION}").pack(side=tk.LEFT, padx=4)
-        tk.Button(bar, text="Modellen", command=self.show_models).pack(side=tk.LEFT, padx=4)
-        tk.Button(bar, text="API-sleutel", command=self.make_key).pack(side=tk.LEFT, padx=4)
-        tk.Button(bar, text="Check updates", command=self.check_updates).pack(side=tk.LEFT, padx=4)
-        self.log = scrolledtext.ScrolledText(self, height=20)
-        self.log.pack(fill=tk.BOTH, expand=True, padx=8, pady=6)
+    # ---------- opbouw ----------
 
-    def _append(self, text: str):
+    def _build_header(self):
+        header = tk.Frame(self, bg=PURPLE)
+        header.pack(fill=tk.X)
+        inner = tk.Frame(header, bg=PURPLE)
+        inner.pack(fill=tk.X, padx=20, pady=14)
+        left = tk.Frame(inner, bg=PURPLE)
+        left.pack(side=tk.LEFT)
+        tk.Label(left, text="LLM Hub", font=("Segoe UI", 20, "bold"),
+                 fg="white", bg=PURPLE).pack(anchor="w")
+        tk.Label(left, text="Lokale LLM's installeren, presets en volledige "
+                 "geheugendatabase", font=("Segoe UI", 10),
+                 fg="#e6dcff", bg=PURPLE).pack(anchor="w")
+        right = tk.Frame(inner, bg=PURPLE)
+        right.pack(side=tk.RIGHT)
+        tk.Label(right, text=f"v{version.APP_VERSION}", font=("Segoe UI", 10, "bold"),
+                 fg="white", bg=PURPLE).pack(anchor="e")
+
+    def _build_body(self):
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
+
+        # Linkerkolom: presets en acties
+        left = tk.Frame(body, bg=BG)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 12))
+
+        card = tk.Frame(left, bg="white", bd=0, highlightthickness=1,
+                        highlightbackground="#e2e0ef")
+        card.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(card, text="Preset installeren", font=("Segoe UI", 12, "bold"),
+                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 2))
+        tk.Label(card, text="Kant-en-klare modelpakketten:", font=("Segoe UI", 9),
+                 bg="white", fg=TEXT_MUTED).pack(anchor="w", padx=14, pady=(0, 8))
+        for name, (titel, omschrijving) in PRESET_INFO.items():
+            self._preset_button(card, name, titel, omschrijving)
+
+        card2 = tk.Frame(left, bg="white", highlightthickness=1,
+                         highlightbackground="#e2e0ef")
+        card2.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(card2, text="Sleutels", font=("Segoe UI", 12, "bold"),
+                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
+        ttk.Button(card2, text="API-sleutel aanmaken",
+                   command=self.make_key).pack(fill=tk.X, padx=14, pady=4)
+        ttk.Button(card2, text="Update controleren",
+                   command=lambda: self._run_bg(updater.check_and_download,
+                                                "Update-check")).pack(
+            fill=tk.X, padx=14, pady=(4, 12))
+
+        card3 = tk.Frame(left, bg="white", highlightthickness=1,
+                         highlightbackground="#e2e0ef")
+        card3.pack(fill=tk.BOTH, expand=True)
+        tk.Label(card3, text="Geinstalleerde modellen", font=("Segoe UI", 12, "bold"),
+                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
+        self.model_list = tk.Listbox(card3, bd=0, highlightthickness=0,
+                                     font=("Segoe UI", 9), activestyle="none")
+        self.model_list.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 12))
+
+        # Rechterkolom: log
+        right = tk.Frame(body, bg=BG)
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        logcard = tk.Frame(right, bg="white", highlightthickness=1,
+                           highlightbackground="#e2e0ef")
+        logcard.pack(fill=tk.BOTH, expand=True)
+        tk.Label(logcard, text="Activiteit", font=("Segoe UI", 12, "bold"),
+                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
+        self.log = scrolledtext.ScrolledText(logcard, bd=0, highlightthickness=0,
+                                             font=("Consolas", 9), bg="#fafafd")
+        self.log.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 12))
+
+    def _preset_button(self, parent, name: str, titel: str, omschrijving: str):
+        row = tk.Frame(parent, bg=parent["bg"])
+        row.pack(fill=tk.X, padx=14, pady=4)
+        btn = tk.Button(row, text=titel, anchor="w", bd=0, cursor="hand2",
+                        font=("Segoe UI", 10, "bold"), fg="white", bg=PURPLE,
+                        activebackground=PURPLE_DARK, activeforeground="white",
+                        padx=12, pady=6,
+                        command=lambda: self.install_preset(name))
+        btn.pack(fill=tk.X)
+        tk.Label(row, text=omschrijving, font=("Segoe UI", 8),
+                 bg=parent["bg"], fg=TEXT_MUTED).pack(anchor="w", padx=2)
+
+    def _build_statusbar(self):
+        bar = tk.Frame(self, bg="#ebe8f7")
+        bar.pack(fill=tk.X, side=tk.BOTTOM)
+        self.status = tk.Label(bar, text="Klaar.", font=("Segoe UI", 9),
+                               bg="#ebe8f7", fg=TEXT_MUTED, anchor="w")
+        self.status.pack(fill=tk.X, padx=14, pady=5)
+
+    # ---------- acties ----------
+
+    def _log(self, text: str):
         self.log.insert(tk.END, text + "\n")
         self.log.see(tk.END)
 
-    def show_models(self):
+    def _set_status(self, text: str):
+        self.status.config(text=text)
+
+    def _run_bg(self, func, label: str, on_done=None):
+        """Draait func in een achtergrondthread (GUI blijft responsive)."""
+        if self._busy:
+            self._set_status("Even geduld - er loopt al een taak...")
+            return
+        self._busy = True
+        self._set_status(label + "...")
+
+        def run():
+            try:
+                result = func()
+            except Exception as exc:
+                result = f"FOUT: {exc}"
+            self.after(0, lambda: self._finish(label, result, on_done))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _finish(self, label: str, result, on_done=None):
+        self._busy = False
+        self._log(f"[{label}] {result}")
+        self._set_status(f"{label} afgerond.")
+        if on_done:
+            on_done()
+
+    def refresh_models(self):
+        self.model_list.delete(0, tk.END)
         conn = db.connect()
-        rows = db.list_models(conn)
+        for m in db.list_models(conn):
+            mb = m["size_bytes"] / (1024 * 1024)
+            self.model_list.insert(tk.END, f"{m['name']}  ({mb:.0f} MB)")
         conn.close()
-        if not rows:
-            self._append("Nog geen modellen geinstalleerd (pull via de CLI).")
-        for m in rows:
-            self._append(f"- {m['name']}  ({m['size_bytes']} bytes)")
+        if not self.model_list.size():
+            self.model_list.insert(tk.END, "Nog geen modellen - kies links een preset.")
+
+    def install_preset(self, name: str):
+        def job():
+            cfg = preset.get_preset(name)
+            path = downloader.download_model(cfg["model_url"])
+            conn = db.connect()
+            preset.apply_preset(conn, name, str(path), path.stat().st_size, path.name)
+            conn.close()
+            return f"'{name}' geinstalleerd als {path.name}"
+        self._run_bg(job, f"Preset '{name}' installeren", on_done=self.refresh_models)
 
     def make_key(self):
         conn = db.connect()
         raw = apikey.create_key(conn, "startschermsleutel")
         conn.close()
-        messagebox.showinfo(
-            "API-sleutel aangemaakt",
-            "Kopieer nu - deze wordt maar een keer getoond:\n\n" + raw,
-        )
-
-    def check_updates(self):
-        self._async_check()
-
-    def _async_check(self, first_run: bool = False):
-        def run():
-            msg = updater.check_and_download()
-            prefix = "" if first_run else ""
-            self.after(0, lambda: self._append(prefix + msg))
-        threading.Thread(target=run, daemon=True).start()
+        self._log("[Sleutel] Nieuwe API-sleutel aangemaakt (in klembord-plakbaar)")
+        self.clipboard_clear()
+        self.clipboard_append(raw)
+        self._set_status("API-sleutel gekopieerd naar je klembord - opslaan!")
 
 
 if __name__ == "__main__":
-    StartScreen().mainloop()
+    app = LLMHubApp()
+    app.refresh_models()
+    app.mainloop()

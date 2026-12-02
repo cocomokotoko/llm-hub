@@ -1,43 +1,35 @@
 # LLM Hub - nieuwste versie - Windows .exe met auto-update
 
 Een lokale Windows-app die GGUF-LLM's downloadt, installeert en draait — met
-startscherm (GUI), auto-update, presets en een gecombineerde geheugendatabase
-(SQLite + vectoren) waarin het model **volledige lees- en schrijfrechten** heeft.
+een modern startscherm (paarse header, preset-knoppen, statusbalk),
+auto-update en een gecombineerde geheugendatabase (SQLite + vectoren)
+waarin het model **volledige lees- en schrijfrechten** heeft.
 
 ## Windows .exe
 
 Elke push bouwt GitHub Actions automatisch `LLMHub.exe` en publiceert die
-als release. Download hem via het Releases-tabblad rechts op de repo-pagina.
+als release onder het Releases-tabblad. Dubbelklikken en klaar.
 
-## Presets (snelste manier om te starten)
+## Startscherms-UI
+
+- **Header** met titel, omschrijving en huidige versie
+- **Preset-kaart**: klein / gebalanceerd / kwaliteit, elk met uitleg; met
+  een klik downloadt en installeert de app het model (achtergrondthread)
+- **Sleutel-kaart**: API-sleutel aanmaken (wordt direct naar het klembord
+  gekopieerd) en update controleren
+- **Modeloverzicht**: geinstalleerde modellen met grootte in MB
+- **Activiteitenlog**: alles wat de app doet, met timestampregels
+- **Statusbalk** onderaan met de huidige taak
+- Bij start checkt de app automatisch op een nieuwere versie
+
+## CLI-gebruik
 
 ```bash
 python main.py preset list          # klein | gebalanceerd | kwaliteit
 python main.py preset apply klein   # downloadt + registreert het model
 python main.py chat <model-bestandsnaam>
-```
-
-Een toegepaste preset wordt in de database opgeslagen (tabel `presets`).
-
-## Startscherms- en CLI-gebruik
-
-```bash
-python gui.py                 # startscherm (ook: dubbelklik LLMHub.exe)
-python main.py update         # auto-update: nieuwste versie downloaden
-```
-
-## Auto-update
-
-Bij elke start (en via de knop "Check updates") vergelijkt de app zijn
-versie met de nieuwste GitHub-release. Is er een nieuwere `LLMHub.exe` in
-de release-assets, dan wordt die gedownload als `LLMHub.new.exe`.
-
-## API-sleutels
-
-```bash
-python main.py key create mijnsleutel   # sleutel is eenmalig zichtbaar
-python main.py key list                 # alleen prefix + status
-python main.py key revoke llmh_Ab1      # intrekken via prefix
+python main.py update               # auto-update check
+python main.py key create/list/revoke
 ```
 
 ## Database

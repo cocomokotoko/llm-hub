@@ -1,9 +1,7 @@
 """Auto-update voor LLM Hub - nieuwste versie - Windows .exe.
 
-Controleert de nieuwste GitHub-release van cocomokotoko/llm-hub. Is er
-een nieuwere versie dan de huidige, dan wordt LLMHub.exe uit de release-
-assets gedownload als LLMHub.new.exe; daarna vervang je de oude exe.
-Werkt op Windows en draait ook gewoon in de Python-versie.
+Controleert de nieuwste GitHub-release. Tags hebben het formaat
+vX.Y.Z-b<nummer>; versievergelijking telt ook het buildnummer mee.
 """
 
 import json
@@ -17,8 +15,11 @@ CHUNK = 1024 * 1024
 
 
 def _parse(tag: str):
-    """'v1.2.3' -> (1, 2, 3); werpt ValueError bij ongeldige tags."""
-    return tuple(int(part) for part in tag.lstrip("vV ").split("."))
+    """'v1.3.0-b12' -> (1, 3, 0, 12); zonder suffix is build 0."""
+    base, _, build = tag.lstrip("vV ").partition("-")
+    nums = tuple(int(part) for part in base.split("."))
+    b = int(build[1:]) if build.startswith("b") else 0
+    return nums + (b,)
 
 
 def latest_release():
@@ -43,11 +44,11 @@ def check_and_download() -> str:
         return f"Je hebt de nieuwste versie ({version.APP_VERSION})."
     for asset in assets:
         if str(asset.get("name", "")).lower().endswith(".exe"):
-            return download_asset(asset["browser_download_url"])
+            return download_asset(asset["browser_download_url"], tag)
     return f"Nieuwere versie {tag} beschikbaar, maar geen .exe in de release gevonden."
 
 
-def download_asset(url: str) -> str:
+def download_asset(url: str, tag: str = "") -> str:
     """Download de nieuwe .exe naast de huidige als LLMHub.new.exe."""
     dest = Path.cwd() / "LLMHub.new.exe"
     req = Request(url, headers={"User-Agent": "llm-hub/1.0"})
@@ -57,5 +58,5 @@ def download_asset(url: str) -> str:
             if not chunk:
                 break
             out.write(chunk)
-    return ("Nieuwe versie gedownload als LLMHub.new.exe - "
+    return (f"Nieuwe versie {tag} gedownload als LLMHub.new.exe - "
             "vervang LLMHub.exe en start opnieuw.")
