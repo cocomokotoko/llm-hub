@@ -1,24 +1,28 @@
 # LLM Hub - nieuwste versie - Windows .exe met auto-update
 
 Een lokale Windows-app die GGUF-LLM's downloadt, installeert en draait — met
-startscherm (GUI), auto-update en een gecombineerde geheugendatabase
+startscherm (GUI), auto-update, presets en een gecombineerde geheugendatabase
 (SQLite + vectoren) waarin het model **volledige lees- en schrijfrechten** heeft.
 
-## Windows .exe bouwen
+## Windows .exe
 
-```bat
-build_windows.bat
+Elke push bouwt GitHub Actions automatisch `LLMHub.exe` en publiceert die
+als release. Download hem via het Releases-tabblad rechts op de repo-pagina.
+
+## Presets (snelste manier om te starten)
+
+```bash
+python main.py preset list          # klein | gebalanceerd | kwaliteit
+python main.py preset apply klein   # downloadt + registreert het model
+python main.py chat <model-bestandsnaam>
 ```
 
-Resultaat: `LLMHub.exe` — het startscherm met auto-update.
+Een toegepaste preset wordt in de database opgeslagen (tabel `presets`).
 
 ## Startscherms- en CLI-gebruik
 
 ```bash
 python gui.py                 # startscherm (ook: dubbelklik LLMHub.exe)
-python main.py pull https://huggingface.co/<org>/<repo>/resolve/main/<model>.gguf
-python main.py list
-python main.py chat <model-bestandsnaam>
 python main.py update         # auto-update: nieuwste versie downloaden
 ```
 
@@ -26,8 +30,7 @@ python main.py update         # auto-update: nieuwste versie downloaden
 
 Bij elke start (en via de knop "Check updates") vergelijkt de app zijn
 versie met de nieuwste GitHub-release. Is er een nieuwere `LLMHub.exe` in
-de release-assets, dan wordt die gedownload als `LLMHub.new.exe`; vervang
-de oude exe en start opnieuw.
+de release-assets, dan wordt die gedownload als `LLMHub.new.exe`.
 
 ## API-sleutels
 
@@ -39,9 +42,9 @@ python main.py key revoke llmh_Ab1      # intrekken via prefix
 
 ## Database
 
-Eén SQLite-bestand: `~/.llm_hub/memory.db` (tabelen: models, kv, notes,
-vectors, api_keys). Het model mag via de `sql`-tool elke query draaien;
-bewust "alles mag", maar alles blijft lokaal.
+Eén SQLite-bestand: `~/.llm_hub/memory.db` (tabellen: models, kv, notes,
+vectors, api_keys, presets). Het model mag via de `sql`-tool elke query
+draaien; bewust "alles mag", maar alles blijft lokaal.
 
 ## Waarschuwing
 
