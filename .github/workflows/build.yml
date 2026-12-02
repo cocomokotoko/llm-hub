@@ -1,0 +1,38 @@
+name: Build Windows exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build tools
+        run: pip install pyinstaller
+
+      - name: Build LLMHub.exe
+        run: pyinstaller --onefile --windowed --name LLMHub gui.py
+
+      - name: Publish release with exe
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: LLM Hub v1.1.${{ github.run_number }} (Windows)
+          body: |
+            Nieuwste versie - Windows .exe met startscherm en auto-update.
+
+            Download LLMHub.exe hieronder en start met dubbelklikken.
+          files: dist/LLMHub.exe
