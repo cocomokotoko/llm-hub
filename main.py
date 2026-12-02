@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""LLM Hub - main entry point.
+"""LLM Hub CLI - nieuwste versie - Windows .exe met auto-update.
 
-A small local app that:
-1. Downloads and installs GGUF models (Hugging Face).
-2. Runs them locally via llama-cpp-python.
-3. Gives the model FULL ACCESS to a local memory database
-   (SQLite with a vector table) through an agent loop with tools.
-4. Manages API keys (create / list / revoke) stored hashed in the DB.
-
-Usage:
-    python main.py pull <model-url>          # download a GGUF model
-    python main.py list                      # list installed models
-    python main.py chat <model-name>         # chat with DB tool access
-    python main.py key create <naam>         # create an API key (shown once!)
-    python main.py key list                  # list API keys (prefix only)
-    python main.py key revoke <prefix>       # revoke an API key
+Commands:
+    python main.py pull <model-url>          # GGUF-model downloaden
+    python main.py list                      # geinstalleerde modellen
+    python main.py chat <model-name>         # chatten met DB-tooltoegang
+    python main.py key create <naam>         # API-sleutel (eenmalig zichtbaar)
+    python main.py key list                  # sleutels (alleen prefix)
+    python main.py key revoke <prefix>       # sleutel intrekken
+    python main.py update                    # auto-update check (nieuwste .exe)
 """
 
 import argparse
@@ -23,6 +17,7 @@ import sys
 import apikey
 import db
 import downloader
+import updater
 
 
 def cmd_pull(url: str) -> None:
@@ -31,17 +26,19 @@ def cmd_pull(url: str) -> None:
 
 
 def cmd_list() -> None:
-    for m in db.list_models():
+    conn = db.connect()
+    for m in db.list_models(conn):
         print(f"- {m['name']}  ({m['file_path']}, {m['size_bytes']} bytes)")
+    conn.close()
 
 
 def cmd_chat(model_name: str) -> None:
     conn = db.connect()
     model_path = db.get_model_path(conn, model_name)
+    conn.close()
     if model_path is None:
         print(f"Model '{model_name}' not installed. Use 'pull' first.")
         sys.exit(1)
-    conn.close()
     from agent import chat_loop  # heavy import only when needed
     chat_loop(model_path)
 
@@ -66,6 +63,10 @@ def cmd_key(args) -> None:
     conn.close()
 
 
+def cmd_update() -> None:
+    print(updater.check_and_download())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="LLM Hub")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -80,14 +81,13 @@ def main() -> None:
 
     p_key = sub.add_parser("key", help="Manage API keys")
     key_sub = p_key.add_subparsers(dest="key_cmd", required=True)
-
     p_key_create = key_sub.add_parser("create", help="Create an API key")
     p_key_create.add_argument("name", help="Name/label for the key")
-
     key_sub.add_parser("list", help="List API keys (prefix only)")
-
     p_key_revoke = key_sub.add_parser("revoke", help="Revoke an API key")
     p_key_revoke.add_argument("prefix", help="Key prefix (first 8 characters)")
+
+    sub.add_parser("update", help="Check for a newer version and download it")
 
     args = parser.parse_args()
     if args.cmd == "pull":
@@ -98,6 +98,8 @@ def main() -> None:
         cmd_chat(args.model)
     elif args.cmd == "key":
         cmd_key(args)
+    elif args.cmd == "update":
+        cmd_update()
 
 
 if __name__ == "__main__":

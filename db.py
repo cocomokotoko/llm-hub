@@ -1,10 +1,11 @@
-"""Database module.
+"""Database module - nieuwste versie - Windows .exe met auto-update.
 
 Combined store in one SQLite file:
 - models      : installed GGUF models
 - kv          : key/value memory
 - notes       : free-text memory
 - vectors     : embeddings (stored as JSON floats, cosine similarity in Python)
+- api_keys    : hashed API keys
 
 The LLM gets full read/write access through the tools in agent.py.
 """
@@ -36,6 +37,14 @@ CREATE TABLE IF NOT EXISTS vectors (
     source TEXT NOT NULL,
     embedding TEXT NOT NULL,          -- JSON list of floats
     ref_id INTEGER                    -- optional link to notes.id / kv.key row
+);
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_prefix TEXT NOT NULL,        -- first 8 chars, for identification
+    key_hash TEXT NOT NULL UNIQUE,   -- sha256 hex of the full key
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    revoked_at TEXT                  -- NULL while active
 );
 """
 

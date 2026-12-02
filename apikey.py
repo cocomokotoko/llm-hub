@@ -1,8 +1,7 @@
-"""API key management.
+"""API key management - nieuwste versie - Windows .exe met auto-update.
 
 Keys are stored hashed (SHA-256) in the api_keys table; the full key is
-shown only once at creation time. Keys authenticate callers of LLM Hub
-(for a future server mode / integrations).
+shown only once at creation time.
 """
 
 import hashlib

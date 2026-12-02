@@ -1,4 +1,4 @@
-"""GGUF model downloader.
+"""GGUF model downloader - nieuwste versie - Windows .exe met auto-update.
 
 Downloads a .gguf file (e.g. from Hugging Face) into ~/.llm_hub/models.
 """

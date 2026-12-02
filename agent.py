@@ -1,9 +1,7 @@
-"""Agent loop: run a local GGUF model and give it FULL ACCESS to the DB.
+"""Agent loop - nieuwste versie - Windows .exe met auto-update.
 
-Every reply, the model may call tools that read and write the SQLite
-memory database (kv, notes, vectors, and arbitrary SELECT on any table).
-No permission gating: as requested, the model has full access to its
-own local database. It stays local: the database is one SQLite file in
+Runs a local GGUF model and gives it FULL ACCESS to the DB via tools
+(arbitrary SQL, remember/recall, notes). The database stays local in
 ~/.llm_hub.
 """
 
