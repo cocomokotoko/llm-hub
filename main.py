@@ -6,16 +6,21 @@ A small local app that:
 2. Runs them locally via llama-cpp-python.
 3. Gives the model FULL ACCESS to a local memory database
    (SQLite with a vector table) through an agent loop with tools.
+4. Manages API keys (create / list / revoke) stored hashed in the DB.
 
 Usage:
     python main.py pull <model-url>          # download a GGUF model
     python main.py list                      # list installed models
     python main.py chat <model-name>         # chat with DB tool access
+    python main.py key create <naam>         # create an API key (shown once!)
+    python main.py key list                  # list API keys (prefix only)
+    python main.py key revoke <prefix>       # revoke an API key
 """
 
 import argparse
 import sys
 
+import apikey
 import db
 import downloader
 
@@ -41,6 +46,26 @@ def cmd_chat(model_name: str) -> None:
     chat_loop(model_path)
 
 
+def cmd_key(args) -> None:
+    conn = db.connect()
+    if args.key_cmd == "create":
+        raw = apikey.create_key(conn, args.name)
+        print("API key created. Copy it NOW - it is not shown again:")
+        print(raw)
+    elif args.key_cmd == "list":
+        rows = apikey.list_keys(conn)
+        if not rows:
+            print("No API keys yet. Create one with 'key create <naam>'.")
+        for r in rows:
+            status = "active" if r["revoked_at"] is None else "revoked"
+            print(f"- [{status}] {r['name']}  {r['key_prefix']}...  "
+                  f"(created {r['created_at']})")
+    elif args.key_cmd == "revoke":
+        n = apikey.revoke_key(conn, args.prefix)
+        print("Revoked." if n else "No active key found with that prefix.")
+    conn.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="LLM Hub")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -53,6 +78,17 @@ def main() -> None:
     p_chat = sub.add_parser("chat", help="Chat with a model (DB tool access)")
     p_chat.add_argument("model")
 
+    p_key = sub.add_parser("key", help="Manage API keys")
+    key_sub = p_key.add_subparsers(dest="key_cmd", required=True)
+
+    p_key_create = key_sub.add_parser("create", help="Create an API key")
+    p_key_create.add_argument("name", help="Name/label for the key")
+
+    key_sub.add_parser("list", help="List API keys (prefix only)")
+
+    p_key_revoke = key_sub.add_parser("revoke", help="Revoke an API key")
+    p_key_revoke.add_argument("prefix", help="Key prefix (first 8 characters)")
+
     args = parser.parse_args()
     if args.cmd == "pull":
         cmd_pull(args.url)
@@ -60,6 +96,8 @@ def main() -> None:
         cmd_list()
     elif args.cmd == "chat":
         cmd_chat(args.model)
+    elif args.cmd == "key":
+        cmd_key(args)
 
 
 if __name__ == "__main__":
