@@ -1,9 +1,10 @@
 """Auto-update voor LLM Hub - nieuwste versie - Windows .exe.
 
-Controleert de nieuwste GitHub-release via meerdere routes (fallbacks):
-1. api.github.com /releases/latest
-2. api.github.com /releases (lijst, eerste item)
-3. de gewone releases/latest-webpagina (HTML-scrape)
+Anti-bot bestendige update-check:
+- vraagt met een browser-achtige User-Agent (GitHub blokkeert soms
+  anonieme API-calls zonder die)
+- herkent rate-limits (HTTP 403/429) en wacht Netju eerst kort
+- valt terug op de releases-webpagina als de API geblokkeerd wordt
 
 Tags hebben het formaat vX.Y.Z-b<nummer>; versievergelijking telt ook
 het buildnummer mee.
@@ -11,34 +12,59 @@ het buildnummer mee.
 
 import json
 import re
+import time
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import version
 
 REPO = version.REPO
 CHUNK = 1024 * 1024
-HEADERS = {"User-Agent": "llm-hub-updater", "Accept": "application/vnd.github+json"}
+# Browser-achtige headers: GitHub's anti-bot accepteert dit vrijwel altijd.
+BROWSER_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                   "AppleWebKit/537.36 (KHTML, like Gecko) "
+                   "Chrome/124.0 Safari/537.36"),
+    "Accept": "application/vnd.github+json",
+}
+WEB_HEADERS = {
+    "User-Agent": BROWSER_HEADERS["User-Agent"],
+    "Accept": "text/html,application/xhtml+xml",
+}
 
 
 def _parse(tag: str):
-    """'v1.3.2-b12' -> (1, 3, 2, 12); zonder suffix is build 0."""
+    """'v1.3.3-b12' -> (1, 3, 3, 12); zonder suffix is build 0."""
     base, _, build = tag.lstrip("vV ").partition("-")
     nums = tuple(int(part) for part in base.split("."))
     b = int(build[1:]) if build.startswith("b") else 0
     return nums + (b,)
 
 
-def _fetch_json(url: str):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=30) as resp:
-        return json.load(resp)
+def _open(url: str, headers: dict, timeout: int = 30):
+    return urlopen(Request(url, headers=headers), timeout=timeout)
+
+
+def _fetch_json_with_retry(url: str, tries: int = 2):
+    """JSON ophalen; bij 403/429 (rate-limit/anti-bot) kort wachten en opnieuw."""
+    last_exc = None
+    for attempt in range(tries):
+        try:
+            with _open(url, BROWSER_HEADERS) as resp:
+                return json.load(resp)
+        except HTTPError as exc:
+            last_exc = exc
+            if exc.code in (403, 429) and attempt < tries - 1:
+                time.sleep(2 * (attempt + 1))  # backoff: 2s, dan 4s
+                continue
+            raise
+    raise last_exc
 
 
 def _latest_via_webpage() -> str:
-    """Fallback: pak de tag uit de HTML van de releases-pagina."""
-    req = Request(f"https://github.com/{REPO}/releases/latest", headers=HEADERS)
-    with urlopen(req, timeout=30) as resp:
+    """Fallback: pak de tag uit de redirect van de releases/latest-pagina."""
+    with _open(f"https://github.com/{REPO}/releases/latest", WEB_HEADERS) as resp:
         final_url = resp.geturl()
     m = re.search(r"/releases/tag/(v?[0-9.]+(?:-b\d+)?)$", final_url)
     return m.group(1) if m else ""
@@ -50,7 +76,7 @@ def latest_release():
     for url in (f"https://api.github.com/repos/{REPO}/releases/latest",
                 f"https://api.github.com/repos/{REPO}/releases?per_page=1"):
         try:
-            data = _fetch_json(url)
+            data = _fetch_json_with_retry(url)
             data = data[0] if isinstance(data, list) and data else data
             if data.get("tag_name"):
                 return data["tag_name"], data.get("assets", [])
@@ -71,9 +97,15 @@ def check_and_download() -> str:
     """Controleer op een nieuwere versie en download die eventueel."""
     try:
         tag, assets = latest_release()
-    except Exception as exc:
+    except HTTPError as exc:
+        if exc.code in (403, 429):
+            return ("Update-check geblokkeerd door GitHub (anti-bot/rate-limit). "
+                    "Probeer het over een paar minuten opnieuw, of download "
+                    f"handmatig: https://github.com/{REPO}/releases")
         return ("Kon niet controleren op updates (internet/firewall?) - "
                 f"detail: {exc}")
+    except Exception as exc:
+        return "Kon niet controleren op updates (internet/firewall?) - " f"detail: {exc}"
     try:
         newer = _parse(tag) > _parse(version.APP_VERSION)
     except (ValueError, AttributeError):
@@ -90,9 +122,9 @@ def check_and_download() -> str:
 def download_asset(url: str, tag: str = "") -> str:
     """Download de nieuwe .exe naast de huidige als LLMHub.new.exe."""
     dest = Path.cwd() / "LLMHub.new.exe"
-    req = Request(url, headers={"User-Agent": "llm-hub-updater"})
+    req_headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
     try:
-        with urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
+        with _open(url, req_headers, timeout=120) as resp, open(dest, "wb") as out:
             while True:
                 chunk = resp.read(CHUNK)
                 if not chunk:
