@@ -2,7 +2,8 @@
 
 Runs a local GGUF model and gives it FULL ACCESS to the DB via tools
 (arbitrary SQL, remember/recall, notes). The database stays local in
-~/.llm_hub.
+~/.llm_hub. De toollogica wordt gedeeld door de CLI (agent.chat_loop)
+en het chatvenster (chat_window.py).
 """
 
 import json

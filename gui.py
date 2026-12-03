@@ -2,8 +2,8 @@
 """LLM Hub startscherm - nieuwste versie - Windows .exe met auto-update.
 
 Moderne grafische frontend (Tkinter): paarse header, preset-knoppen,
-modeloverzicht, statusbalk en ingebouwde auto-update. Wordt gecompileerd
-naar LLMHub.exe met GitHub Actions (of lokaal met build_windows.bat).
+modeloverzicht met chat-knop, statusbalk en ingebouwde auto-update.
+Wordt gecompileerd naar LLMHub.exe met GitHub Actions.
 """
 
 import threading
@@ -16,6 +16,7 @@ import downloader
 import preset
 import updater
 import version
+from chat_window import ChatWindow
 
 PURPLE = "#6d4aff"
 PURPLE_DARK = "#5a3de6"
@@ -83,7 +84,7 @@ class LLMHubApp(tk.Tk):
         card2 = tk.Frame(left, bg="white", highlightthickness=1,
                          highlightbackground="#e2e0ef")
         card2.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(card2, text="Sleutels", font=("Segoe UI", 12, "bold"),
+        tk.Label(card2, text="Sleutels & updates", font=("Segoe UI", 12, "bold"),
                  bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
         ttk.Button(card2, text="API-sleutel aanmaken",
                    command=self.make_key).pack(fill=tk.X, padx=14, pady=4)
@@ -99,7 +100,11 @@ class LLMHubApp(tk.Tk):
                  bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
         self.model_list = tk.Listbox(card3, bd=0, highlightthickness=0,
                                      font=("Segoe UI", 9), activestyle="none")
-        self.model_list.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 12))
+        self.model_list.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 6))
+        self.model_list.bind("<Double-Button-1>",
+                             lambda e: self.open_chat())
+        ttk.Button(card3, text="Chatten met selectie",
+                   command=self.open_chat).pack(fill=tk.X, padx=14, pady=(0, 12))
 
         # Rechterkolom: log
         right = tk.Frame(body, bg=BG)
@@ -175,6 +180,26 @@ class LLMHubApp(tk.Tk):
         if not self.model_list.size():
             self.model_list.insert(tk.END, "Nog geen modellen - kies links een preset.")
 
+    def _selected_model(self):
+        sel = self.model_list.curselection()
+        if not sel:
+            return None
+        naam = self.model_list.get(sel[0])
+        return naam.rsplit("  (", 1)[0].strip()
+
+    def open_chat(self):
+        name = self._selected_model()
+        if not name:
+            self._set_status("Selecteer eerst een model in de lijst.")
+            return
+        conn = db.connect()
+        bestaat = db.get_model_path(conn, name)
+        conn.close()
+        if not bestaat:
+            self._set_status("Dat is geen geinstalleerd model.")
+            return
+        ChatWindow(self, name)
+
     def install_preset(self, name: str):
         def job():
             cfg = preset.get_preset(name)
@@ -189,7 +214,7 @@ class LLMHubApp(tk.Tk):
         conn = db.connect()
         raw = apikey.create_key(conn, "startschermsleutel")
         conn.close()
-        self._log("[Sleutel] Nieuwe API-sleutel aangemaakt (in klembord-plakbaar)")
+        self._log("[Sleutel] Nieuwe API-sleutel aangemaakt (gekopieerd naar klembord)")
         self.clipboard_clear()
         self.clipboard_append(raw)
         self._set_status("API-sleutel gekopieerd naar je klembord - opslaan!")
