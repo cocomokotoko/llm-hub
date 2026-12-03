@@ -1,7 +1,7 @@
 # LLM Hub - nieuwste versie - Windows .exe met auto-update
 
 Een lokale Windows-app die GGUF-LLM's downloadt, installeert en draait — met
-een modern startscherm (paarse header, preset-knoppen, statusbalk),
+een modern startscherm (paarse header, preset-knoppen, chatvenster, statusbalk),
 auto-update en een gecombineerde geheugendatabase (SQLite + vectoren)
 waarin het model **volledige lees- en schrijfrechten** heeft.
 
@@ -17,10 +17,14 @@ als release onder het Releases-tabblad. Dubbelklikken en klaar.
   een klik downloadt en installeert de app het model (achtergrondthread)
 - **Sleutel-kaart**: API-sleutel aanmaken (wordt direct naar het klembord
   gekopieerd) en update controleren
-- **Modeloverzicht**: geinstalleerde modellen met grootte in MB
-- **Activiteitenlog**: alles wat de app doet, met timestampregels
+- **Modeloverzicht**: geinstalleerde modellen met grootte in MB;
+  dubbelklik of selecteer + "Chatten met selectie" voor het chatvenster
+- **Chatvenster**: praat met het model; het heeft tooltoegang tot de
+  database (SQL, feiten onthouden, notities) tijdens het gesprek
+- **Activiteitenlog**: alles wat de app doet
 - **Statusbalk** onderaan met de huidige taak
-- Bij start checkt de app automatisch op een nieuwere versie
+- Bij start checkt de app automatisch op een nieuwere versie (met
+  API-fallbacks en webpagina-route; zie updater.py)
 
 ## CLI-gebruik
 
