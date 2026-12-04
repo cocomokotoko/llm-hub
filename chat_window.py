@@ -9,14 +9,14 @@ zichtbaar via een knop in het venster.
 import os
 import threading
 import tkinter as tk
-from tkinter import scrolledtext, messagebox
+from tkinter import scrolledtext
 
 import agent
 import db
 import errorlog
-import preset
 
 PURPLE = "#6d4aff"
+TEXT_MUTED = "#6b6b7b"
 
 
 class ChatWindow(tk.Toplevel):
@@ -38,12 +38,12 @@ class ChatWindow(tk.Toplevel):
         self.chat.pack(fill=tk.BOTH, expand=True, padx=10, pady=(10, 6))
 
         bottom = tk.Frame(self, bg="white")
-        bottom.pack(fill=tk.X, padx=10, pady=(0, 10))
+        bottom.pack(fill=tk.X, padx=10, pady=(0, 4))
         self.entry = tk.Entry(bottom, font=("Segoe UI", 10), state=tk.DISABLED)
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6)
         self.entry.bind("<Return>", lambda e: self.send())
         self.send_btn = tk.Button(bottom, text="Verstuur", bd=0, cursor="hand2",
-                                  font=("Segoe UI", 10, "bold"), fg="white",
+                                  font=("Segoe UI", 10, "bold" fg="white",
                                   bg=PURPLE, activebackground="#5a3de6",
                                   activeforeground="white", padx=14,
                                   state=tk.DISABLED, command=self.send)
