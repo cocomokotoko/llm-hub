@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """LLM Hub chatvenster - nieuwste versie - Windows .exe met auto-update.
 
-Chatvenster met thread-veilige GUI-updates (githread.GuiQueue): de
-"Model geladen"-bevestiging komt nu gegarandeerd in het venster, want de
-worker-thread touched tkinter nooit direct aan. Elke laadstap wordt ook
-naar errors.log geschreven zodat hij diagnosebaar blijft.
+Chatvenster met thread-veilige GUI-updates, hartslagmelding bij lang
+laden, en de PyInstaller DLL-fix: vOOr het importeren van llama_cpp
+worden de gebundelde DLL-mappen (llama_cpp/lib) expliciet op de
+DLL-zoekpad gezet - zonder die fix faalt de import in de exe stilletjes.
 """
 
 import os
+import sys
 import threading
 import tkinter as tk
 from tkinter import scrolledtext
@@ -21,6 +22,30 @@ PURPLE = "#6d4aff"
 TEXT_MUTED = "#6b6b7b"
 
 
+def prepare_dll_paths() -> list:
+    """Zet gebundelde llama_cpp-DLL's op de zoekpad (nodig in de exe)."""
+    bases = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bases.append(meipass)
+    bases.append(os.path.dirname(os.path.abspath(__file__)))
+    gevonden = []
+    for base in bases:
+        cand = os.path.join(base, "llama_cpp", "lib")
+        if os.path.isdir(cand):
+            gevonden.append(cand)
+    for d in gevonden:
+        try:
+            os.add_dll_directory(d)
+        except Exception:
+            pass
+        os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+    errorlog.log_info("dll-paths",
+                      f"frozen={getattr(sys, 'frozen', False)}, "
+                      f"meipass={meipass}, dll-mappen gevonden: {gevonden}")
+    return gevonden
+
+
 class ChatWindow(tk.Toplevel):
     def __init__(self, master, model_name: str):
         super().__init__(master)
@@ -30,13 +55,13 @@ class ChatWindow(tk.Toplevel):
         self.history = [{"role": "system", "content": agent.SYSTEM_PROMPT}]
         self.llm = None
         self.busy = False
+        self.loaded = False
         self.gui_q = githread.GuiQueue()
         self._build()
         self._poll_queue()
         self.after(50, self._load_model)
 
     def _poll_queue(self):
-        """Elke 200 ms: wachtrij leegwerken (ENKEL in de hoofdthread)."""
         self.gui_q.poll()
         self.after(200, self._poll_queue)
 
@@ -63,6 +88,14 @@ class ChatWindow(tk.Toplevel):
         diag.pack(anchor="e", padx=10, pady=(0, 4))
         self._append("Assistant", "Model wordt geladen... dit kan 10-60 seconden "
                      "duren (afhankelijk van je pc).")
+
+    def _heartbeat(self):
+        """Waarschuwt elke 45 s zolang het laden nog niet klaar is."""
+        if not self.loaded:
+            self._append("Assistant", "Laden duurt langer dan verwacht... "
+                         "bekijk 'Diagnose-log tonen' voor de huidige stap. "
+                         "Sturen kan pas als het model geladen is.")
+            self.after(45000, self._heartbeat)
 
     def show_diag(self):
         text = errorlog.read_tail()
@@ -119,15 +152,20 @@ class ChatWindow(tk.Toplevel):
                            f"Modelbestand gevonden ({grootte_mb:.0f} MB)... "
                            "engine starten.")
 
-            # Stap 2: engine importeren
-            errorlog.log_info("laadstap 2", "import llama_cpp...")
+            # Stap 2: DLL-paden + engine importeren
+            errorlog.log_info("laadstap 2", "DLL-paden instellen en import llama_cpp...")
+            prepare_dll_paths()
             try:
+                import llama_cpp
                 from llama_cpp import Llama
             except Exception as import_exc:
                 errorlog.log_error("import llama_cpp", import_exc)
                 return (f"FOUT: de LLM-engine kon niet starten ({import_exc}). "
                         "Details staan in het diagnose-log (knop rechtsonder).")
-            errorlog.log_info("laadstap 2", "import gelukt")
+            errorlog.log_info("laadstap 2",
+                              f"import gelukt; llama_cpp "
+                              f"{getattr(llama_cpp, '__version__', '?')} "
+                              f"uit {llama_cpp.__file__}")
             self.gui_q.put(self._append, "Assistant", "Engine gestart... "
                            "model in geheugen zetten (kan even duren).")
 
@@ -145,6 +183,7 @@ class ChatWindow(tk.Toplevel):
             return f"Model geladen ({grootte_mb:.0f} MB, context {ctx}). Stel je vraag!"
 
         def done(msg):
+            self.loaded = True
             if msg.startswith("FOUT"):
                 self._append("Assistant", msg)
             else:
@@ -160,10 +199,11 @@ class ChatWindow(tk.Toplevel):
             # deze thread; via de GuiQueue komt dit in de hoofdthread.
             self.gui_q.put(done, msg)
 
+        self.after(45000, self._heartbeat)
         threading.Thread(target=runner, daemon=True).start()
 
     def send(self):
-        if self.busy or self.llm is None:
+        if self.busy or self.llm is None or not self.loaded:
             return
         text = self.entry.get().strip()
         if not text:
@@ -178,28 +218,32 @@ class ChatWindow(tk.Toplevel):
     def _generate(self, text: str):
         final_reply = ""
         try:
-            conn = db.connect()
-            self.history.append({"role": "user", "content": text})
-            for _ in range(5):
-                out = self.llm.create_chat_completion(messages=self.history,
-                                                      max_tokens=512)
-                reply = out["choices"][0]["message"]["content"] or ""
-                call = agent._extract_tool_call(reply)
-                if call is None:
-                    final_reply = reply
-                    self.history.append({"role": "assistant", "content": reply})
-                    break
-                try:
-                    result = agent.TOOLS_DOC[call["tool"]](conn, call.get("args", {}))
-                except Exception as exc:
-                    result = f"ERROR: {exc}"
-                self.gui_q.put(self._append, "Assistant",
-                               f"[tool:{call['tool']}] {str(result)[:200]}")
-                self.history.append({"role": "assistant", "content": reply})
-                self.history.append({"role": "user", "content": f"Tool result: {result}"})
+            if self.llm is None:
+                final_reply = ("FOUT: het model is niet geladen - het laden is "
+                               "niet afgerond. Bekijk 'Diagnose-log tonen'.")
             else:
-                final_reply = "(Kon geen antwoord binnen het toolbudget.)"
-            conn.close()
+                conn = db.connect()
+                self.history.append({"role": "user", "content": text})
+                for _ in range(5):
+                    out = self.llm.create_chat_completion(messages=self.history,
+                                                          max_tokens=512)
+                    reply = out["choices"][0]["message"]["content"] or ""
+                    call = agent._extract_tool_call(reply)
+                    if call is None:
+                        final_reply = reply
+                        self.history.append({"role": "assistant", "content": reply})
+                        break
+                    try:
+                        result = agent.TOOLS_DOC[call["tool"]](conn, call.get("args", {}))
+                    except Exception as exc:
+                        result = f"ERROR: {exc}"
+                    self.gui_q.put(self._append, "Assistant",
+                                   f"[tool:{call['tool']}] {str(result)[:200]}")
+                    self.history.append({"role": "assistant", "content": reply})
+                    self.history.append({"role": "user", "content": f"Tool result: {result}"})
+                else:
+                    final_reply = "(Kon geen antwoord binnen het toolbudget.)"
+                conn.close()
         except Exception as exc:
             errorlog.log_error("generatie", exc)
             final_reply = f"FOUT: {exc} (zie diagnose-log)"
