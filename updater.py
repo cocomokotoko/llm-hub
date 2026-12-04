@@ -5,13 +5,17 @@ Anti-bot bestendige update-check:
   anonieme API-calls zonder die)
 - herkent rate-limits (HTTP 403/429) en wacht Netju eerst kort
 - valt terug op de releases-webpagina als de API geblokkeerd wordt
+- zet na een geslaagde download de nieuwe exe AUTOMATISCH op de plek
+  van de oude (hernoemt de oude naar LLMHub.old.exe)
 
 Tags hebben het formaat vX.Y.Z-b<nummer>; versievergelijking telt ook
 het buildnummer mee.
 """
 
 import json
+import os
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.error import HTTPError
@@ -66,7 +70,7 @@ def _latest_via_webpage() -> str:
     """Fallback: pak de tag uit de redirect van de releases/latest-pagina."""
     with _open(f"https://github.com/{REPO}/releases/latest", WEB_HEADERS) as resp:
         final_url = resp.geturl()
-    m = re.search(r"/releases/tag/(v?[0-9.]+(?:-b\d+)?)$", final_url)
+    m = re.search(r"/releases/tag/(v?[0-9.]+(?:-b\\d+)?)$", final_url)
     return m.group(1) if m else ""
 
 
@@ -93,6 +97,38 @@ def latest_release():
     raise RuntimeError("; ".join(errors[-3:]))
 
 
+def _app_dir() -> Path:
+    """Map waarin de exe zich bevindt (of de cwd in dev-modus)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path.cwd()
+
+
+def _install_update(dest_new: Path) -> str:
+    """Vervang de draaiende exe door de nieuw gedownloade."""
+    if not getattr(sys, "frozen", False):
+        return (f"Nieuwe versie gedownload als {dest_new.name}. Start de app "
+                "opnieuw (dev-modus: hernoem handmatig).")
+    cur = Path(sys.executable)
+    if cur.name.lower() != "llmhub.exe" or not dest_new.exists():
+        return (f"Nieuwe versie gedownload als {dest_new} - verplaats hem "
+                "handmatig naar de map van LLMHub.exe.")
+    old = cur.with_name("LLMHub.old.exe")
+    try:
+        # Een draaiende exe kan niet overschreven worden, maar wel
+        # hernoemd worden; daarna is de naam vrij voor de nieuwe.
+        if old.exists():
+            old.unlink()
+        os.rename(cur, old)
+        os.replace(dest_new, cur)
+    except Exception as exc:
+        return (f"Update klaar ({dest_new}), maar automatisch vervangen lukte "
+                f"niet ({exc}). Sluit de app, verwijder LLMHub.exe en hernoem "
+                "LLMHub.new.exe naar LLMHub.exe.")
+    return ("Nieuwe versie is klaargezet! Start LLMHub opnieuw - hij draait "
+            "dan in de nieuwste versie.")
+
+
 def check_and_download() -> str:
     """Controleer op een nieuwere versie en download die eventueel."""
     try:
@@ -112,16 +148,19 @@ def check_and_download() -> str:
         newer = False
     if not newer:
         return f"Je hebt de nieuwste versie ({version.APP_VERSION})."
+    url = None
     for asset in assets:
         if str(asset.get("name", "")).lower().endswith(".exe"):
-            return download_asset(asset["browser_download_url"], tag)
-    # Assets onbekend (webroute): directe download-link samenstellen.
-    return download_asset(f"https://github.com/{REPO}/releases/download/{tag}/LLMHub.exe", tag)
+            url = asset["browser_download_url"]
+            break
+    if url is None:
+        url = f"https://github.com/{REPO}/releases/download/{tag}/LLMHub.exe"
+    return download_asset(url, tag)
 
 
 def download_asset(url: str, tag: str = "") -> str:
-    """Download de nieuwe .exe naast de huidige als LLMHub.new.exe."""
-    dest = Path.cwd() / "LLMHub.new.exe"
+    """Download de nieuwe .exe en zet hem klaar/automatisch op zijn plek."""
+    dest = _app_dir() / "LLMHub.new.exe"
     req_headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
     try:
         with _open(url, req_headers, timeout=120) as resp, open(dest, "wb") as out:
@@ -133,5 +172,4 @@ def download_asset(url: str, tag: str = "") -> str:
     except Exception as exc:
         return (f"Nieuwere versie {tag} bestaat, maar downloaden lukte niet "
                 f"({exc}). Download handmatig: {url}")
-    return (f"Nieuwe versie {tag} gedownload als LLMHub.new.exe - "
-            "vervang LLMHub.exe en start opnieuw.")
+    return _install_update(dest)
