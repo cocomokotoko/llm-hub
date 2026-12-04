@@ -4,17 +4,18 @@
 Moderne grafische frontend met THREAD-VEILIGE GUI-updates: alle
 achtergrondtaken (presets, updates, modellen) communiceren via de
 GuiQueue (githread.py) i.p.v. direct self.after() - dat kon de GUI
-vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions.
+vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions,
+installeerbaar via LLMHub-Setup.exe (Program Files + snelkoppeling).
 """
 
-import queue
 import threading
 import tkinter as tk
-from tkinter import scrolledtext, ttk
+from tkinter import filedialog, scrolledtext, ttk
 
 import apikey
 import db
 import downloader
+import localmodels
 import preset
 import updater
 import version
@@ -46,8 +47,18 @@ class LLMHubApp(tk.Tk):
         self._build_header()
         self._build_body()
         self._build_statusbar()
-        self.after(1200, lambda: self._run_bg(updater.check_and_download,
-                                              "Auto-update bij start"))
+        # Bij start: eerst de modellenmap scannen, daarna de update-check.
+        self.after(600, self._startup_scan)
+
+    def _startup_scan(self):
+        def job():
+            nieuw = localmodels.scan_models_dir()
+            if nieuw:
+                return "Nieuwe modellen gevonden in de map: " + ", ".join(nieuw)
+            return "Geen nieuwe modellen in de map."
+        def chain():
+            self._run_bg(updater.check_and_download, "Auto-update bij start")
+        self._run_bg(job, "Modellenmap scannen", on_done=chain)
 
     def _poll_queue(self):
         """Elke 200 ms: wachtrij leegwerken (ENKEL in de hoofdthread)."""
@@ -114,7 +125,11 @@ class LLMHubApp(tk.Tk):
         self.model_list.bind("<Double-Button-1>",
                              lambda e: self.open_chat())
         ttk.Button(card3, text="Chatten met selectie",
-                   command=self.open_chat).pack(fill=tk.X, padx=14, pady=(0, 12))
+                   command=self.open_chat).pack(fill=tk.X, padx=14, pady=(0, 4))
+        ttk.Button(card3, text="Eigen model (.gguf) toevoegen",
+                   command=self.add_own_model).pack(fill=tk.X, padx=14, pady=(0, 4))
+        ttk.Button(card3, text="Modellenmap opnieuw scannen",
+                   command=self.rescan).pack(fill=tk.X, padx=14, pady=(0, 12))
 
         # Rechterkolom: log
         right = tk.Frame(body, bg=BG)
@@ -219,6 +234,27 @@ class LLMHubApp(tk.Tk):
             conn.close()
             return f"'{name}' geinstalleerd als {path.name}"
         self._run_bg(job, f"Preset '{name}' installeren", on_done=self.refresh_models)
+
+    def add_own_model(self):
+        """Eigen .gguf-bestand kiezen; wordt gekopieerd naar de modellenmap."""
+        pad = filedialog.askopenfilename(
+            title="Kies een GGUF-model",
+            filetypes=[("GGUF modellen", "*.gguf"), ("Alle bestanden", "*.*")])
+        if not pad:
+            return
+
+        def job():
+            naam = localmodels.import_gguf(pad)
+            return f"Eigen model toegevoegd: {naam}"
+        self._run_bg(job, "Eigen model toevoegen", on_done=self.refresh_models)
+
+    def rescan(self):
+        def job():
+            nieuw = localmodels.scan_models_dir()
+            if nieuw:
+                return "Geregistreerd: " + ", ".join(nieuw)
+            return "Geen nieuwe .gguf-bestanden gevonden in de modellenmap."
+        self._run_bg(job, "Modellenmap scannen", on_done=self.refresh_models)
 
     def make_key(self):
         conn = db.connect()

@@ -6,7 +6,9 @@ Anti-bot bestendige update-check:
 - herkent rate-limits (HTTP 403/429) en wacht Netju eerst kort
 - valt terug op de releases-webpagina als de API geblokkeerd wordt
 - zet na een geslaagde download de nieuwe exe AUTOMATISCH op de plek
-  van de oude (hernoemt de oude naar LLMHub.old.exe)
+  van de oude (hernoemt de oude naar LLMHub.old.exe); lukt dat niet
+  (bijv. in Program Files zonder beheerdersrechten), dan valt hij
+  terug op de map ~/.llm_hub en een duidelijke handmatige instructie.
 
 Tags hebben het formaat vX.Y.Z-b<nummer>; versievergelijking telt ook
 het buildnummer mee.
@@ -107,12 +109,14 @@ def _app_dir() -> Path:
 def _install_update(dest_new: Path) -> str:
     """Vervang de draaiende exe door de nieuw gedownloade."""
     if not getattr(sys, "frozen", False):
-        return (f"Nieuwe versie gedownload als {dest_new.name}. Start de app "
+        return (f"Nieuwe versie gedownload als {dest_new}. Start de app "
                 "opnieuw (dev-modus: hernoem handmatig).")
     cur = Path(sys.executable)
     if cur.name.lower() != "llmhub.exe" or not dest_new.exists():
         return (f"Nieuwe versie gedownload als {dest_new} - verplaats hem "
                 "handmatig naar de map van LLMHub.exe.")
+    if dest_new == cur.with_name("LLMHub.exe"):
+        return "Nieuwe versie is al op zijn plek. Start LLMHub opnieuw."
     old = cur.with_name("LLMHub.old.exe")
     try:
         # Een draaiende exe kan niet overschreven worden, maar wel
@@ -121,6 +125,11 @@ def _install_update(dest_new: Path) -> str:
             old.unlink()
         os.rename(cur, old)
         os.replace(dest_new, cur)
+    except PermissionError:
+        return (f"Nieuwe versie staat klaar op {dest_new}, maar de oude exe "
+                "kon niet vervangen (rechten). Start de app een keer als "
+                "beheerder (rechtermuis > Als administrator uitvoeren) en "
+                "controleer dan opnieuw op updates.")
     except Exception as exc:
         return (f"Update klaar ({dest_new}), maar automatisch vervangen lukte "
                 f"niet ({exc}). Sluit de app, verwijder LLMHub.exe en hernoem "
@@ -160,16 +169,23 @@ def check_and_download() -> str:
 
 def download_asset(url: str, tag: str = "") -> str:
     """Download de nieuwe .exe en zet hem klaar/automatisch op zijn plek."""
-    dest = _app_dir() / "LLMHub.new.exe"
-    req_headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
-    try:
-        with _open(url, req_headers, timeout=120) as resp, open(dest, "wb") as out:
-            while True:
-                chunk = resp.read(CHUNK)
-                if not chunk:
-                    break
-                out.write(chunk)
-    except Exception as exc:
-        return (f"Nieuwere versie {tag} bestaat, maar downloaden lukte niet "
-                f"({exc}). Download handmatig: {url}")
-    return _install_update(dest)
+    # In Program Files mag een gewone gebruiker niet schrijven; val terug
+    # op de eigen map zodat de update tenminste binnenkomt.
+    kandidaten = [_app_dir() / "LLMHub.new.exe",
+                  Path.home() / ".llm_hub" / "LLMHub.new.exe"]
+    headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
+    last_exc = None
+    for dest in kandidaten:
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with _open(url, headers, timeout=120) as resp, open(dest, "wb") as out:
+                while True:
+                    chunk = resp.read(CHUNK)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+            return _install_update(dest)
+        except Exception as exc:
+            last_exc = exc
+    return (f"Nieuwere versie {tag} bestaat, maar downloaden lukte niet "
+            f"({last_exc}). Download handmatig: {url}")

@@ -1,4 +1,4 @@
-name: Build Windows exe
+name: Build Windows exe en installer
 
 on:
   push:
@@ -33,7 +33,11 @@ jobs:
       - name: Build LLMHub.exe
         run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
 
-      - name: Publish release with exe
+      - name: Build installer (NSIS)
+        shell: cmd
+        run: makensis installer.nsi
+
+      - name: Publish release with exe + installer
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
@@ -41,5 +45,8 @@ jobs:
           body: |
             Nieuwste versie - Windows .exe met chatvenster, presets en auto-update.
 
-            Download LLMHub.exe hieronder en start met dubbelklikken.
-          files: dist/LLMHub.exe
+            **LLMHub-Setup.exe** = installer (Program Files + bureaublad-snelkoppeling).
+            **LLMHub.exe** = losse app zonder installeren.
+          files: |
+            dist/LLMHub.exe
+            dist/LLMHub-Setup.exe
