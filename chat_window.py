@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """LLM Hub chatvenster - nieuwste versie - Windows .exe met auto-update.
 
-Chatvenster met nette laadstatus EN foutenlogboek: elke fout bij het
-laden of antwoorden van het model staat in ~/.llm_hub/errors.log en is
-zichtbaar via een knop in het venster.
+Chatvenster met thread-veilige GUI-updates (githread.GuiQueue): de
+"Model geladen"-bevestiging komt nu gegarandeerd in het venster, want de
+worker-thread touched tkinter nooit direct aan. Elke laadstap wordt ook
+naar errors.log geschreven zodat hij diagnosebaar blijft.
 """
 
 import os
@@ -14,6 +15,7 @@ from tkinter import scrolledtext
 import agent
 import db
 import errorlog
+import githread
 
 PURPLE = "#6d4aff"
 TEXT_MUTED = "#6b6b7b"
@@ -28,8 +30,15 @@ class ChatWindow(tk.Toplevel):
         self.history = [{"role": "system", "content": agent.SYSTEM_PROMPT}]
         self.llm = None
         self.busy = False
+        self.gui_q = githread.GuiQueue()
         self._build()
+        self._poll_queue()
         self.after(50, self._load_model)
+
+    def _poll_queue(self):
+        """Elke 200 ms: wachtrij leegwerken (ENKEL in de hoofdthread)."""
+        self.gui_q.poll()
+        self.after(200, self._poll_queue)
 
     def _build(self):
         self.chat = scrolledtext.ScrolledText(self, bd=0, highlightthickness=0,
@@ -85,6 +94,7 @@ class ChatWindow(tk.Toplevel):
 
     def _load_model(self):
         def job():
+            # Stap 1: pad opzoeken
             conn = db.connect()
             model_path = db.get_model_path(conn, self.model_name)
             ctx = 4096
@@ -93,19 +103,36 @@ class ChatWindow(tk.Toplevel):
             if not os.path.isfile(model_path):
                 return (f"FOUT: modelbestand ontbreekt op schijf ({model_path}) - "
                         "installeer de preset opnieuw.")
+            grootte_mb = os.path.getsize(model_path) / (1024 * 1024)
             row = conn.execute("SELECT ctx_size FROM presets WHERE model_url "
                                "LIKE ?", (f"%{self.model_name}%",)).fetchone()
             if row and row["ctx_size"]:
                 ctx = row["ctx_size"]
             conn.close()
-            # Try/except rond de import: de meestvoorkomende fout is een
-            # onvolledige DLL-bundeling in de exe.
+            errorlog.log_info("laadstap 1", f"model gevonden: {model_path} "
+                              f"({grootte_mb:.0f} MB), context {ctx}")
+            if grootte_mb < 10:
+                return (f"FOUT: modelbestand is verdacht klein ({grootte_mb:.0f} MB) - "
+                        "waarschijnlijk een gebroken download. Installeer de "
+                        "preset opnieuw.")
+            self.gui_q.put(self._append, "Assistant",
+                           f"Modelbestand gevonden ({grootte_mb:.0f} MB)... "
+                           "engine starten.")
+
+            # Stap 2: engine importeren
+            errorlog.log_info("laadstap 2", "import llama_cpp...")
             try:
                 from llama_cpp import Llama
             except Exception as import_exc:
                 errorlog.log_error("import llama_cpp", import_exc)
                 return (f"FOUT: de LLM-engine kon niet starten ({import_exc}). "
                         "Details staan in het diagnose-log (knop rechtsonder).")
+            errorlog.log_info("laadstap 2", "import gelukt")
+            self.gui_q.put(self._append, "Assistant", "Engine gestart... "
+                           "model in geheugen zetten (kan even duren).")
+
+            # Stap 3: gewichten in geheugen
+            errorlog.log_info("laadstap 3", "Llama() laden gestart")
             try:
                 self.llm = Llama(model_path=model_path, n_ctx=ctx,
                                  n_threads=max(1, os.cpu_count() - 1),
@@ -114,7 +141,8 @@ class ChatWindow(tk.Toplevel):
                 errorlog.log_error("Llama() laden", load_exc)
                 return (f"FOUT: het modelbestand kon niet geladen worden "
                         f"({load_exc}). Details staan in het diagnose-log.")
-            return f"Model geladen (context {ctx}). Stel je vraag!"
+            errorlog.log_info("laadstap 4", "model volledig geladen - klaar")
+            return f"Model geladen ({grootte_mb:.0f} MB, context {ctx}). Stel je vraag!"
 
         def done(msg):
             if msg.startswith("FOUT"):
@@ -128,7 +156,9 @@ class ChatWindow(tk.Toplevel):
             except Exception as exc:
                 errorlog.log_error("onverwachte fout bij laden", exc)
                 msg = f"FOUT bij laden: {exc} (zie diagnose-log)"
-            self.after(0, lambda: done(msg))
+            # THREAD-VEILIG: nooit self.after() direct aanroepen vanuit
+            # deze thread; via de GuiQueue komt dit in de hoofdthread.
+            self.gui_q.put(done, msg)
 
         threading.Thread(target=runner, daemon=True).start()
 
@@ -163,8 +193,8 @@ class ChatWindow(tk.Toplevel):
                     result = agent.TOOLS_DOC[call["tool"]](conn, call.get("args", {}))
                 except Exception as exc:
                     result = f"ERROR: {exc}"
-                self.after(0, lambda c=call, r=result:
-                           self._append("Assistant", f"[tool:{c['tool']}] {str(r)[:200]}"))
+                self.gui_q.put(self._append, "Assistant",
+                               f"[tool:{call['tool']}] {str(result)[:200]}")
                 self.history.append({"role": "assistant", "content": reply})
                 self.history.append({"role": "user", "content": f"Tool result: {result}"})
             else:
@@ -173,7 +203,7 @@ class ChatWindow(tk.Toplevel):
         except Exception as exc:
             errorlog.log_error("generatie", exc)
             final_reply = f"FOUT: {exc} (zie diagnose-log)"
-        self.after(0, lambda: self._show(final_reply))
+        self.gui_q.put(self._show, final_reply)
 
     def _show(self, reply: str):
         self._append("Assistant", reply)

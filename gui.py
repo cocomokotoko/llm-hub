@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """LLM Hub startscherm - nieuwste versie - Windows .exe met auto-update.
 
-Moderne grafische frontend (Tkinter): paarse header, preset-knoppen,
-modeloverzicht met chat-knop, statusbalk en ingebouwde auto-update.
-Wordt gecompileerd naar LLMHub.exe met GitHub Actions.
+Moderne grafische frontend met THREAD-VEILIGE GUI-updates: alle
+achtergrondtaken (presets, updates, modellen) communiceren via de
+GuiQueue (githread.py) i.p.v. direct self.after() - dat kon de GUI
+vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions.
 """
 
+import queue
 import threading
 import tkinter as tk
 from tkinter import scrolledtext, ttk
@@ -17,6 +19,7 @@ import preset
 import updater
 import version
 from chat_window import ChatWindow
+from githread import GuiQueue
 
 PURPLE = "#6d4aff"
 PURPLE_DARK = "#5a3de6"
@@ -38,11 +41,18 @@ class LLMHubApp(tk.Tk):
         self.minsize(720, 480)
         self.configure(bg=BG)
         self._busy = False
+        self.gui_q = GuiQueue()
+        self._poll_queue()
         self._build_header()
         self._build_body()
         self._build_statusbar()
         self.after(1200, lambda: self._run_bg(updater.check_and_download,
                                               "Auto-update bij start"))
+
+    def _poll_queue(self):
+        """Elke 200 ms: wachtrij leegwerken (ENKEL in de hoofdthread)."""
+        self.gui_q.poll()
+        self.after(200, self._poll_queue)
 
     # ---------- opbouw ----------
 
@@ -147,7 +157,7 @@ class LLMHubApp(tk.Tk):
         self.status.config(text=text)
 
     def _run_bg(self, func, label: str, on_done=None):
-        """Draait func in een achtergrondthread (GUI blijft responsive)."""
+        """Draait func in een achtergrondthread via de veilige wachtrij."""
         if self._busy:
             self._set_status("Even geduld - er loopt al een taak...")
             return
@@ -159,7 +169,7 @@ class LLMHubApp(tk.Tk):
                 result = func()
             except Exception as exc:
                 result = f"FOUT: {exc}"
-            self.after(0, lambda: self._finish(label, result, on_done))
+            self.gui_q.put(self._finish, label, result, on_done)
 
         threading.Thread(target=run, daemon=True).start()
 
