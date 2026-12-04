@@ -43,7 +43,7 @@ class ChatWindow(tk.Toplevel):
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6)
         self.entry.bind("<Return>", lambda e: self.send())
         self.send_btn = tk.Button(bottom, text="Verstuur", bd=0, cursor="hand2",
-                                  font=("Segoe UI", 10, "bold" fg="white",
+                                  font=("Segoe UI", 10, "bold"), fg="white",
                                   bg=PURPLE, activebackground="#5a3de6",
                                   activeforeground="white", padx=14,
                                   state=tk.DISABLED, command=self.send)
