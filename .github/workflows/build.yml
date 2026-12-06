@@ -28,11 +28,9 @@ jobs:
       - name: Install dependencies
         run: |
           pip install pyinstaller
-          # Kant-en-klaar CPU-wheel van de officiële wheel-index van
-          # llama-cpp-python. --only-binary voorkomt dat pip de hele
-          # C++-engine uit de broncode compileert (dat duurde 30-60 min).
-          pip install llama-cpp-python --only-binary=llama-cpp-python `+
-            `--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+          pip install llama-cpp-python --prefer-binary ^
+            --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+        shell: cmd
 
       - name: Build LLMHub.exe
         run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
