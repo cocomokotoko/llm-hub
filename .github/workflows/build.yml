@@ -21,10 +21,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install NSIS (voor de installer)
+        shell: pwsh
         run: |
           choco install nsis -y
-          echo "C:\Program Files (x86)\NSIS" >> $GITHUB_PATH
-        shell: pwsh
+          Add-Content $env:GITHUB_PATH "C:\Program Files (x86)\NSIS"
 
       - name: Compute version
         id: ver
@@ -43,7 +43,7 @@ jobs:
 
       - name: Build installer (NSIS)
         shell: cmd
-        run: makensis installer.nsi
+        run: ""C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi"
 
       - name: Publish release with exe + installer
         uses: softprops/action-gh-release@v2
