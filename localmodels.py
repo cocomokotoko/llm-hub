@@ -19,7 +19,7 @@ import db
 
 MODELS_DIR = Path.home() / ".llm_hub" / "models"
 
-ndef open_models_dir() -> str:
+def open_models_dir() -> str:
     """Open de modellenmap in Explorer (maak hem eerst aan indien nodig)."""
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     os.startfile(str(MODELS_DIR))
