@@ -43,7 +43,8 @@ jobs:
 
       - name: Build installer (NSIS)
         shell: cmd
-        run: ""C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi"
+        run: |
+          "C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi
 
       - name: Publish release with exe + installer
         uses: softprops/action-gh-release@v2
