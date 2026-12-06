@@ -7,14 +7,23 @@ Je kunt je eigen .gguf-modellen op twee manieren gebruiken:
    bestand automatisch naar de modellenmap)
 2. Zet het bestand zelf in ~/.llm_hub/models en druk op 'Modellenmap
    opnieuw scannen' - de app registreert hem dan vanzelf in de database.
+Via open_models_dir() opent de knop 'Modellenmap openen' de map in
+Explorer zodat je er zelf bestanden in kunt slepen.
 """
 
+import os
 import shutil
 from pathlib import Path
 
 import db
 
 MODELS_DIR = Path.home() / ".llm_hub" / "models"
+
+ndef open_models_dir() -> str:
+    """Open de modellenmap in Explorer (maak hem eerst aan indien nodig)."""
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    os.startfile(str(MODELS_DIR))
+    return str(MODELS_DIR)
 
 
 def scan_models_dir() -> list:

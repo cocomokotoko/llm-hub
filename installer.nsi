@@ -1,7 +1,8 @@
 ";" LLM Hub installer - nieuwste versie - Windows .exe met auto-update.
 
 ; Installeert LLM Hub in Program Files met startmenu- en
-; bureaublad-snelkoppeling, en registreert een verwijderprogramma.
+; bureaublad-snelkoppeling, en registreert een verwijderprogramma
+; (uninstall.exe) dat ook via de app zelf is te starten.
 
 Name "LLM Hub"
 OutFile "dist\\LLMHub-Setup.exe"
@@ -21,8 +22,9 @@ Section "Installeren"
   ; Verwijderen + schone registratie in Windows
   WriteUninstaller "$INSTDIR\\uninstall.exe"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayName" "LLM Hub"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayVersion" "1.4.0"
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayVersion" "1.4.1"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "UninstallString" '"$INSTDIR\\uninstall.exe"'
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "Publisher" "cocomokotoko"
 SectionEnd
 
 Section "Uninstall"

@@ -5,12 +5,17 @@ Moderne grafische frontend met THREAD-VEILIGE GUI-updates: alle
 achtergrondtaken (presets, updates, modellen) communiceren via de
 GuiQueue (githread.py) i.p.v. direct self.after() - dat kon de GUI
 vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions,
-installeerbaar via LLMHub-Setup.exe (Program Files + snelkoppeling).
+installeerbaar via LLMHub-Setup.exe (Program Files + snelkoppeling
++ uninstall.exe). Knoppen om de modellenmap te openen en de app te
+verwijderen zitten in het startscherm zelf.
 """
 
+import os
+import subprocess
+import sys
 import threading
 import tkinter as tk
-from tkinter import filedialog, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 import apikey
 import db
@@ -128,6 +133,8 @@ class LLMHubApp(tk.Tk):
                    command=self.open_chat).pack(fill=tk.X, padx=14, pady=(0, 4))
         ttk.Button(card3, text="Eigen model (.gguf) toevoegen",
                    command=self.add_own_model).pack(fill=tk.X, padx=14, pady=(0, 4))
+        ttk.Button(card3, text="Modellenmap openen",
+                   command=self.open_models_dir).pack(fill=tk.X, padx=14, pady=(0, 4))
         ttk.Button(card3, text="Modellenmap opnieuw scannen",
                    command=self.rescan).pack(fill=tk.X, padx=14, pady=(0, 12))
 
@@ -142,6 +149,17 @@ class LLMHubApp(tk.Tk):
         self.log = scrolledtext.ScrolledText(logcard, bd=0, highlightthickness=0,
                                              font=("Consolas", 9), bg="#fafafd")
         self.log.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 12))
+
+        # Onderste kaart: map openen + verwijderen
+        footcard = tk.Frame(right, bg="white", highlightthickness=1,
+                            highlightbackground="#e2e0ef")
+        footcard.pack(fill=tk.X, pady=(0, 0))
+        tk.Label(footcard, text="Beheer", font=("Segoe UI", 12, "bold"),
+                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
+        ttk.Button(footcard, text="Modellenmap openen",
+                   command=self.open_models_dir).pack(fill=tk.X, padx=14, pady=(0, 4))
+        ttk.Button(footcard, text="App verwijderen",
+                   command=self.uninstall).pack(fill=tk.X, padx=14, pady=(0, 12))
 
     def _preset_button(self, parent, name: str, titel: str, omschrijving: str):
         row = tk.Frame(parent, bg=parent["bg"])
@@ -225,6 +243,15 @@ class LLMHubApp(tk.Tk):
             return
         ChatWindow(self, name)
 
+    def open_models_dir(self):
+        """Open de modellenmap in Explorer zodat je er bestanden in kunt zetten."""
+        try:
+            pad = localmodels.open_models_dir()
+            self._log(f"[Map] Geopend: {pad}")
+            self._set_status("Modellenmap geopend in Explorer.")
+        except Exception as exc:
+            self._set_status(f"Kon de map niet openen: {exc}")
+
     def install_preset(self, name: str):
         def job():
             cfg = preset.get_preset(name)
@@ -255,6 +282,26 @@ class LLMHubApp(tk.Tk):
                 return "Geregistreerd: " + ", ".join(nieuw)
             return "Geen nieuwe .gguf-bestanden gevonden in de modellenmap."
         self._run_bg(job, "Modellenmap scannen", on_done=self.refresh_models)
+
+    def uninstall(self):
+        """Start de uninstaller van de geinstalleerde app (indien aanwezig)."""
+        exe_dir = (sys.executable if getattr(sys, "frozen", False)
+                   else os.path.abspath(__file__))
+        uninstaller = os.path.join(os.path.dirname(exe_dir), "uninstall.exe")
+        if not os.path.isfile(uninstaller):
+            messagebox.showinfo(
+                "App verwijderen",
+                "Geen uninstaller gevonden - je draait waarschijnlijk de losse "
+                "exe. Installeer via LLMHub-Setup.exe voor een uninstaller, of "
+                "verwijder de exe gewoon handmatig.")
+            return
+        if not messagebox.askyesno(
+                "App verwijderen",
+                "Het verwijderprogramma van LLM Hub wordt gestart.\nWindows "
+                "vraagt om beheerdersrechten. Doorgaan?"):
+            return
+        self.destroy()
+        subprocess.Popen([uninstaller])
 
     def make_key(self):
         conn = db.connect()
