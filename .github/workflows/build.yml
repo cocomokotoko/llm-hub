@@ -31,22 +31,34 @@ jobs:
         shell: bash
         run: echo "VERSION=$(python -c 'import version; print(version.APP_VERSION)')" >> $GITHUB_OUTPUT
 
-      - name: Install dependencies
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+
+      - name: Install llama-cpp-python (kant-en-klaar wiel)
         run: |
-          pip install pyinstaller
           pip install llama-cpp-python --prefer-binary ^
             --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
         shell: cmd
 
-      - name: Build LLMHub.exe
+      - name: Build LLMHub.exe (standaard, snel op moderne CPU's)
         run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
 
-      - name: Build installer (NSIS)
+      - name: Engine opnieuw bouwen ZONDER AVX (compatible voor elke CPU)
+        shell: cmd
+        run: |
+          set FORCE_CMAKE=1
+          set CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_SSE42=OFF -DGGML_BMI2=OFF
+          pip install llama-cpp-python --force-reinstall --no-binary llama-cpp-python --no-cache-dir
+
+      - name: Build LLMHub-Compat.exe (werkt op elke CPU)
+        run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub-Compat gui.py
+
+      - name: Build installer (NSIS, met de compatible exe)
         shell: cmd
         run: |
           "C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi
 
-      - name: Publish release with exe + installer
+      - name: Publish release with exe + compat + installer
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
@@ -54,8 +66,12 @@ jobs:
           body: |
             Nieuwste versie - Windows .exe met chatvenster, presets en auto-update.
 
-            **LLMHub-Setup.exe** = installer (Program Files + bureaublad-snelkoppeling).
-            **LLMHub.exe** = losse app zonder installeren.
+            **LLMHub-Setup.exe** = installer, bevat de COMPATIBele engine die op elke CPU werkt (ook zonder AVX).
+            **LLMHub.exe** = losse app, snelle engine (vereist AVX2, moderne CPU).
+            **LLMHub-Compat.exe** = losse app met compatibele engine (elke CPU).
+
+            Foutcode 0xc000001d bij laden? Gebruik de Compat-versie.
           files: |
             dist/LLMHub.exe
+            dist/LLMHub-Compat.exe
             dist/LLMHub-Setup.exe

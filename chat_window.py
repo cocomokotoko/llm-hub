@@ -2,12 +2,12 @@
 """LLM Hub chatvenster - nieuwste versie - Windows .exe met auto-update.
 
 Chatvenster met thread-veilige GUI-updates (githread.GuiQueue),
-hartslagmelding bij lang laden, DLL-pad-fix voor de exe en een fix voor
-eigen modellen: de presets-tabel wordt gegarandeerd aangemaakt vóór
-dat er uit gelezen wordt (vroeger crashte het laden bij modellen die
-je zelf toevoegde als je nooit een preset had geinstalleerd).
+hartslagmelding bij lang laden, DLL-pad-fix voor de exe en duidelijke
+melding bij CPU's zonder AVX (fout 0xc000001d = illegale instructie:
+gebruik dan de Compat-versie van de app).
 """
 
+import ctypes
 import os
 import sys
 import threading
@@ -22,6 +22,29 @@ import preset
 
 PURPLE = "#6d4aff"
 TEXT_MUTED = "#6b6b7b"
+
+# NTSTATUS-code die Windows geeft bij een illegale CPU-instructie
+WINERROR_ILLEGAL_INSTRUCTION = -1073741795
+
+
+def cpu_capabilities() -> dict:
+    """Lees AVX/AVX2-ondersteuning van de CPU (Windows)."""
+    caps = {"AVX": True, "AVX2": True}
+    try:
+        kernel32 = ctypes.windll.kernel32
+        # PF_AVX_INSTRUCTIONS_AVAILABLE = 40, PF_AVX2_INSTRUCTIONS_AVAILABLE = 41
+        caps["AVX"] = bool(kernel32.IsProcessorFeaturePresent(40))
+        caps["AVX2"] = bool(kernel32.IsProcessorFeaturePresent(41))
+    except Exception:
+        pass  # niet-Windows of onbekend: neem optimistisch aan
+    return caps
+
+
+def is_illegal_instruction(exc: BaseException) -> bool:
+    code = getattr(exc, "winerror", None)
+    if isinstance(code, int) and (code & 0xFFFFFFFF) == 0xC000001D:
+        return True
+    return "0xc000001d" in str(exc).lower()
 
 
 def prepare_dll_paths() -> list:
@@ -49,10 +72,7 @@ def prepare_dll_paths() -> list:
 
 
 def get_context_size(conn, model_name: str) -> int:
-    """Contextgrootte voor een model; presets-tabel bestaat gegarandeerd."""
-    # FIX: de tabel werd vroeger alleen aangemaakt bij het installeren
-    # van een preset. Met alleen eigen modellen crashte de query hier op
-    # 'no such table: presets' en stierf het laden stil.
+    """Contextgrootte voor een model; werkt ook zonder presets-tabel."""
     preset.ensure_table(conn)
     try:
         row = conn.execute("SELECT ctx_size FROM presets WHERE model_url "
@@ -145,6 +165,19 @@ class ChatWindow(tk.Toplevel):
 
     def _load_model(self):
         def job():
+            # Stap 0: CPU-capabiliteiten loggen (diagnostiek)
+            caps = cpu_capabilities()
+            errorlog.log_info("cpu-check",
+                              f"AVX={caps['AVX']} AVX2={caps['AVX2']}")
+            if not caps["AVX2"]:
+                self.gui_q.put(
+                    self._append, "Assistant",
+                    "Let op: je CPU ondersteunt GEEN AVX2. De gewone "
+                    "LLMHub.exe kan hierdoor crashen bij het laden "
+                    "(fout 0xc000001d). Gebruik LLMHub-Setup.exe of "
+                    "LLMHub-Compat.exe van de releases-pagina: die werken "
+                    "op elke CPU.")
+
             # Stap 1: pad opzoeken
             conn = db.connect()
             model_path = db.get_model_path(conn, self.model_name)
@@ -191,6 +224,12 @@ class ChatWindow(tk.Toplevel):
                                  verbose=False)
             except Exception as load_exc:
                 errorlog.log_error("Llama() laden", load_exc)
+                if is_illegal_instruction(load_exc):
+                    return ("FOUT: je CPU ondersteunt niet de instructies "
+                            "waarmee deze engine is gebouwd (0xc000001d). "
+                            "Oplossing: gebruik LLMHub-Setup.exe of "
+                            "LLMHub-Compat.exe van de releases-pagina; die "
+                            "engine werkt op elke CPU.")
                 return (f"FOUT: het modelbestand kon niet geladen worden "
                         f"({load_exc}). Details staan in het diagnose-log.")
             errorlog.log_info("laadstap 4", "model volledig geladen - klaar")
