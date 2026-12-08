@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """LLM Hub chatvenster - nieuwste versie - Windows .exe met auto-update.
 
-Chatvenster met thread-veilige GUI-updates, hartslagmelding bij lang
-laden, en de PyInstaller DLL-fix: vOOr het importeren van llama_cpp
-worden de gebundelde DLL-mappen (llama_cpp/lib) expliciet op de
-DLL-zoekpad gezet - zonder die fix faalt de import in de exe stilletjes.
+Chatvenster met thread-veilige GUI-updates (githread.GuiQueue),
+hartslagmelding bij lang laden, DLL-pad-fix voor de exe en een fix voor
+eigen modellen: de presets-tabel wordt gegarandeerd aangemaakt vóór
+dat er uit gelezen wordt (vroeger crashte het laden bij modellen die
+je zelf toevoegde als je nooit een preset had geinstalleerd).
 """
 
 import os
@@ -17,6 +18,7 @@ import agent
 import db
 import errorlog
 import githread
+import preset
 
 PURPLE = "#6d4aff"
 TEXT_MUTED = "#6b6b7b"
@@ -44,6 +46,22 @@ def prepare_dll_paths() -> list:
                       f"frozen={getattr(sys, 'frozen', False)}, "
                       f"meipass={meipass}, dll-mappen gevonden: {gevonden}")
     return gevonden
+
+
+def get_context_size(conn, model_name: str) -> int:
+    """Contextgrootte voor een model; presets-tabel bestaat gegarandeerd."""
+    # FIX: de tabel werd vroeger alleen aangemaakt bij het installeren
+    # van een preset. Met alleen eigen modellen crashte de query hier op
+    # 'no such table: presets' en stierf het laden stil.
+    preset.ensure_table(conn)
+    try:
+        row = conn.execute("SELECT ctx_size FROM presets WHERE model_url "
+                           "LIKE ?", (f"%{model_name}%",)).fetchone()
+        if row and row["ctx_size"]:
+            return row["ctx_size"]
+    except Exception as exc:
+        errorlog.log_info("ctx-lookup", f"geen preset-info voor {model_name}: {exc}")
+    return 4096  # veilige standaard voor eigen modellen
 
 
 class ChatWindow(tk.Toplevel):
@@ -130,17 +148,13 @@ class ChatWindow(tk.Toplevel):
             # Stap 1: pad opzoeken
             conn = db.connect()
             model_path = db.get_model_path(conn, self.model_name)
-            ctx = 4096
             if model_path is None:
                 return "FOUT: model niet meer in de database - installeer opnieuw."
             if not os.path.isfile(model_path):
                 return (f"FOUT: modelbestand ontbreekt op schijf ({model_path}) - "
                         "installeer de preset opnieuw.")
             grootte_mb = os.path.getsize(model_path) / (1024 * 1024)
-            row = conn.execute("SELECT ctx_size FROM presets WHERE model_url "
-                               "LIKE ?", (f"%{self.model_name}%",)).fetchone()
-            if row and row["ctx_size"]:
-                ctx = row["ctx_size"]
+            ctx = get_context_size(conn, self.model_name)
             conn.close()
             errorlog.log_info("laadstap 1", f"model gevonden: {model_path} "
                               f"({grootte_mb:.0f} MB), context {ctx}")
