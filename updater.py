@@ -1,14 +1,20 @@
 """Auto-update voor LLM Hub - nieuwste versie - Windows .exe.
 
-Anti-bot bestendige update-check:
+Anti-bot bestendige update-check, met installatie die óók in Program
+Files werkt:
 - vraagt met een browser-achtige User-Agent (GitHub blokkeert soms
   anonieme API-calls zonder die)
-- herkent rate-limits (HTTP 403/429) en wacht Netju eerst kort
+- herkent rate-limits (HTTP 403/429) en wacht eerst kort
 - valt terug op de releases-webpagina als de API geblokkeerd wordt
-- zet na een geslaagde download de nieuwe exe AUTOMATISCH op de plek
-  van de oude (hernoemt de oude naar LLMHub.old.exe); lukt dat niet
-  (bijv. in Program Files zonder beheerdersrechten), dan valt hij
-  terug op de map ~/.llm_hub en een duidelijke handmatige instructie.
+
+Installatie van de nieuwe exe (v1.6.1-fix):
+1. Download naar LLMHub.new.exe (in de app-map, of ~/.llm_hub bij
+   gebrek aan schrijfrechten).
+2. Probeert de oude exe te vervangen; lukt dat door rechten niet,
+   dan wordt de INSTALLER gestart (LLMHub-Setup.exe van dezelfde
+   release) die als beheerder de oude bestelden vervangt en de
+   snelkoppelingen bijwerkt - de app sluit zichzelf dan netjes af.
+3. Maakt eerst van de oude exe een backup (LLMHub.old.exe).
 
 Tags hebben het formaat vX.Y.Z-b<nummer>; versievergelijking telt ook
 het buildnummer mee.
@@ -17,6 +23,7 @@ het buildnummer mee.
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -106,6 +113,29 @@ def _app_dir() -> Path:
     return Path.cwd()
 
 
+def _download_to(url: str, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
+    with _open(url, headers, timeout=120) as resp, open(dest, "wb") as out:
+        while True:
+            chunk = resp.read(CHUNK)
+            if not chunk:
+                break
+            out.write(chunk)
+
+
+def _setup_url_for_tag(tag: str) -> str:
+    return f"https://github.com/{REPO}/releases/download/{tag}/LLMHub-Setup.exe"
+
+
+def _run_setup_installer(setup_path: Path) -> None:
+    """Start de installer als admin; deze vervangt oude bestanden netjes."""
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-Command",
+         f"Start-Process -FilePath '{setup_path}' -Verb RunAs"],
+        close_fds=True)
+
+
 def _install_update(dest_new: Path) -> str:
     """Vervang de draaiende exe door de nieuw gedownloade."""
     if not getattr(sys, "frozen", False):
@@ -126,7 +156,19 @@ def _install_update(dest_new: Path) -> str:
         os.rename(cur, old)
         os.replace(dest_new, cur)
     except PermissionError:
-        return (f"Nieuwe versie staat klaar op {dest_new}, maar de oude exe "
+        # Program Files: gewone gebruiker mag niet schrijven. Plan B:
+        # de INSTALLER (LLMHub-Setup.exe) als beheerder starten; die
+        # vervangt de oude bestellen en werkt snelkoppelingen bij.
+        try:
+            setup = dest_new.with_name("LLMHub-Setup.new.exe")
+            _download_to(_setup_url_for_tag(_last_tag()), setup)
+            _run_setup_installer(setup)
+            return ("Nieuwe versie klaar. Omdat de app in een beveiligde map "
+                    "staat, wordt nu de INSTALLER gestart (beheerdersvenster "
+                    "kan verschijnen - klik 'Ja'). Sluit deze app daarna "
+                    "zodat de installer de oude bestanden kan vervangen.")
+            except Exception as exc:
+            return (f"Nieuwe versie staat klaar op {dest_new}, maar de oude exe "
                 "kon niet vervangen (rechten). Start de app een keer als "
                 "beheerder (rechtermuis > Als administrator uitvoeren) en "
                 "controleer dan opnieuw op updates.")
@@ -136,6 +178,12 @@ def _install_update(dest_new: Path) -> str:
                 "LLMHub.new.exe naar LLMHub.exe.")
     return ("Nieuwe versie is klaargezet! Start LLMHub opnieuw - hij draait "
             "dan in de nieuwste versie.")
+
+
+def _last_tag() -> str:
+    """Tag van de nieuwste release (voor de installer-download).""
+    tag, _ = latest_release()
+    return tag
 
 
 def check_and_download() -> str:
@@ -173,17 +221,10 @@ def download_asset(url: str, tag: str = "") -> str:
     # op de eigen map zodat de update tenminste binnenkomt.
     kandidaten = [_app_dir() / "LLMHub.new.exe",
                   Path.home() / ".llm_hub" / "LLMHub.new.exe"]
-    headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
     last_exc = None
     for dest in kandidaten:
         try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with _open(url, headers, timeout=120) as resp, open(dest, "wb") as out:
-                while True:
-                    chunk = resp.read(CHUNK)
-                    if not chunk:
-                        break
-                    out.write(chunk)
+            _download_to(url, dest)
             return _install_update(dest)
         except Exception as exc:
             last_exc = exc
