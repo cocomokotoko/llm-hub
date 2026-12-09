@@ -25,7 +25,7 @@ Section "Installeren"
   ; Verwijderen + schone registratie in Windows
   WriteUninstaller "$INSTDIR\\uninstall.exe"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayName" "LLM Hub"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayVersion" "1.4.6"
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayVersion" "1.5.0"
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "UninstallString" '"$INSTDIR\\uninstall.exe"'
   WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "Publisher" "cocomokotoko"
 SectionEnd

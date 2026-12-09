@@ -8,6 +8,10 @@ vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions,
 installeerbaar via LLMHub-Setup.exe (Program Files + snelkoppeling
 + uninstall.exe). Knoppen om de modellenmap te openen en de app te
 verwijderen zitten in het startscherm zelf.
+
+Nieuw: 'GitHub verbinden' - koppel je GitHub-account zodat de AI
+tijdens het chatten repos, bestanden, issues en commits kan zien
+(connectors.py). Het token blijft lokaal op deze pc.
 """
 
 import os
@@ -15,9 +19,10 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
 import apikey
+import connectors
 import db
 import downloader
 import localmodels
@@ -110,10 +115,14 @@ class LLMHubApp(tk.Tk):
         card2 = tk.Frame(left, bg="white", highlightthickness=1,
                          highlightbackground="#e2e0ef")
         card2.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(card2, text="Sleutels & updates", font=("Segoe UI", 12, "bold"),
+        tk.Label(card2, text="Sleutels, connectors & updates", font=("Segoe UI", 12, "bold"),
                  bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
         ttk.Button(card2, text="API-sleutel aanmaken",
                    command=self.make_key).pack(fill=tk.X, padx=14, pady=4)
+        ttk.Button(card2, text="GitHub verbinden",
+                   command=self.connect_github).pack(fill=tk.X, padx=14, pady=4)
+        ttk.Button(card2, text="GitHub-status",
+                   command=self.github_status).pack(fill=tk.X, padx=14, pady=4)
         ttk.Button(card2, text="Update controleren",
                    command=lambda: self._run_bg(updater.check_and_download,
                                                 "Update-check")).pack(
@@ -122,7 +131,7 @@ class LLMHubApp(tk.Tk):
         card3 = tk.Frame(left, bg="white", highlightthickness=1,
                          highlightbackground="#e2e0ef")
         card3.pack(fill=tk.BOTH, expand=True)
-        tk.Label(card3, text="Geinstalleerde modellen", font=("Segoe UI", 12, "bold"),
+        tk.Label(card3, text="Geïnstalleerde modellen", font=("Segoe UI", 12, "bold"),
                  bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
         self.model_list = tk.Listbox(card3, bd=0, highlightthickness=0,
                                      font=("Segoe UI", 9), activestyle="none")
@@ -239,7 +248,7 @@ class LLMHubApp(tk.Tk):
         bestaat = db.get_model_path(conn, name)
         conn.close()
         if not bestaat:
-            self._set_status("Dat is geen geinstalleerd model.")
+            self._set_status("Dat is geen geïnstalleerd model.")
             return
         ChatWindow(self, name)
 
@@ -259,7 +268,7 @@ class LLMHubApp(tk.Tk):
             conn = db.connect()
             preset.apply_preset(conn, name, str(path), path.stat().st_size, path.name)
             conn.close()
-            return f"'{name}' geinstalleerd als {path.name}"
+            return f"'{name}' geïnstalleerd als {path.name}"
         self._run_bg(job, f"Preset '{name}' installeren", on_done=self.refresh_models)
 
     def add_own_model(self):
@@ -284,7 +293,7 @@ class LLMHubApp(tk.Tk):
         self._run_bg(job, "Modellenmap scannen", on_done=self.refresh_models)
 
     def uninstall(self):
-        """Start de uninstaller van de geinstalleerde app (indien aanwezig)."""
+        """Start de uninstaller van de geïnstalleerde app (indien aanwezig)."""
         exe_dir = (sys.executable if getattr(sys, "frozen", False)
                    else os.path.abspath(__file__))
         uninstaller = os.path.join(os.path.dirname(exe_dir), "uninstall.exe")
@@ -311,6 +320,27 @@ class LLMHubApp(tk.Tk):
         self.clipboard_clear()
         self.clipboard_append(raw)
         self._set_status("API-sleutel gekopieerd naar je klembord - opslaan!")
+
+    def connect_github(self):
+        """GitHub-token vragen en lokaal opslaan; de AI kan het daarna gebruiken."""
+        token = simpledialog.askstring(
+            "GitHub verbinden",
+            "Plak je GitHub Personal Access Token.\n\n"
+            "Maak er een op github.com/settings/tokens\n"
+            "(fine-grained, met toegang tot de repo's die je wilt delen).\n\n"
+            "Het token wordt alleen op deze pc opgeslagen.",
+            show="\u2022")
+        if not token:
+            return
+
+        def job():
+            return connectors.set_github_token(token)
+        self._run_bg(job, "GitHub verbinden")
+
+    def github_status(self):
+        def job():
+            return connectors.github_status()
+        self._run_bg(job, "GitHub-status")
 
 
 if __name__ == "__main__":
