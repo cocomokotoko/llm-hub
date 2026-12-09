@@ -34,44 +34,33 @@ jobs:
       - name: Install PyInstaller
         run: pip install pyinstaller
 
-      - name: Install llama-cpp-python (kant-en-klaar wiel)
-        run: |
-          pip install llama-cpp-python --prefer-binary ^
-            --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
-        shell: cmd
-
-      - name: Build LLMHub.exe (standaard, snel op moderne CPU's)
-        run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
-
-      - name: Engine opnieuw bouwen ZONDER AVX (compatible voor elke CPU)
+      - name: Compile engine AVX zonder AVX2 (werkt op elke CPU sinds 2011)
         shell: cmd
         run: |
           set FORCE_CMAKE=1
-          set CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_SSE42=OFF -DGGML_BMI2=OFF
-          pip install llama-cpp-python --force-reinstall --no-binary llama-cpp-python --no-cache-dir
+          set CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF
+          pip install llama-cpp-python --no-binary llama-cpp-python --no-cache-dir
 
-      - name: Build LLMHub-Compat.exe (werkt op elke CPU)
-        run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub-Compat gui.py
+      - name: Build LLMHub.exe (de enige exe - werkt op elke moderne CPU)
+        run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
 
-      - name: Build installer (NSIS, met de compatible exe)
+      - name: Build installer (NSIS)
         shell: cmd
         run: |
           "C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi
 
-      - name: Publish release with exe + compat + installer
+      - name: Publish release with exe + installer
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
           name: LLM Hub v${{ steps.ver.outputs.VERSION }} (Windows)
           body: |
-            Nieuwste versie - Windows .exe met chatvenster, presets en auto-update.
+            Nieuwste versie - Windows .exe met chatvenster, presets, GitHub-connectors en auto-update.
 
-            **LLMHub-Setup.exe** = installer, bevat de COMPATIBele engine die op elke CPU werkt (ook zonder AVX).
-            **LLMHub.exe** = losse app, snelle engine (vereist AVX2, moderne CPU).
-            **LLMHub-Compat.exe** = losse app met compatibele engine (elke CPU).
+            **LLMHub-Setup.exe** = installer (Program Files + bureaublad-snelkoppeling + uninstaller).
+            **LLMHub.exe** = losse app zonder installeren.
 
-            Foutcode 0xc000001d bij laden? Gebruik de Compat-versie.
+            Eén engine voor elke CPU: gebouwd met AVX, zonder AVX2 - werkt op elke processor sinds 2011.
           files: |
             dist/LLMHub.exe
-            dist/LLMHub-Compat.exe
             dist/LLMHub-Setup.exe
