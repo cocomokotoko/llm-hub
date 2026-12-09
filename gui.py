@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""LLM Hub startscherm - nieuwste versie - Windows .exe met auto-update.
+"""LLM Hub startscherm (UI 2.0) - nieuwste versie - Windows .exe met auto-update.
 
-Moderne grafische frontend met THREAD-VEILIGE GUI-updates: alle
-achtergrondtaken (presets, updates, modellen) communiceren via de
-GuiQueue (githread.py) i.p.v. direct self.after() - dat kon de GUI
-vast laten lopen. Gecompileerd naar LLMHub.exe met GitHub Actions,
-installeerbaar via LLMHub-Setup.exe (Program Files + snelkoppeling
-+ uninstall.exe). Knoppen om de modellenmap te openen en de app te
-verwijderen zitten in het startscherm zelf.
+Vernieuwde interface:
+- Paarse zijbalk met merkkleur, presets en modellenlijst
+- Kaarten met harige zachte randen en accentstreep bovenin
+- Acties als duidelijke knoppenblokken in kolommen
+- Status-pills onderin (modellen, GitHub, versie)
+- Connectors-check bij start: staat je GitHub-token er, dan zie je
+  direct wie er verbonden is
 
-Nieuw: 'GitHub verbinden' - koppel je GitHub-account zodat de AI
-tijdens het chatten repos, bestanden, issues en commits kan zien
-(connectors.py). Het token blijft lokaal op deze pc.
+Thread-veiligheid: alle achtergrondtaken lopen via GuiQueue
+(githread.py); geen enkele thread raakt tkinter direct aan.
+De exe bevat de universele engine (AVX, zonder AVX2) en werkt daarmee
+op elke CPU sinds 2011 - een aparte Compat-versie is niet meer nodig.
 """
 
 import os
@@ -34,8 +35,13 @@ from githread import GuiQueue
 
 PURPLE = "#6d4aff"
 PURPLE_DARK = "#5a3de6"
-BG = "#f7f6fb"
-TEXT_MUTED = "#6b6b7b"
+PURPLE_SOFT = "#8b73ff"
+BG = "#f4f2fa"
+CARD = "#ffffff"
+EDGE = "#e4e0f2"
+TEXT = "#23202b"
+MUTED = "#6f6a80"
+GREEN = "#2e9e63"
 
 PRESET_INFO = {
     "klein": ("Klein & snel", "Qwen2.5-0.5B - draait op bijna elke pc"),
@@ -47,159 +53,147 @@ PRESET_INFO = {
 class LLMHubApp(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("LLM Hub - nieuwste versie - Windows")
-        self.geometry("860x560")
-        self.minsize(720, 480)
+        self.title("LLM Hub")
+        self.geometry("940x620")
+        self.minsize(820, 540)
         self.configure(bg=BG)
         self._busy = False
         self.gui_q = GuiQueue()
         self._poll_queue()
-        self._build_header()
-        self._build_body()
-        self._build_statusbar()
-        # Bij start: eerst de modellenmap scannen, daarna de update-check.
-        self.after(600, self._startup_scan)
+        self._build()
+        self.after(600, self._startup)
 
-    def _startup_scan(self):
-        def job():
-            nieuw = localmodels.scan_models_dir()
-            if nieuw:
-                return "Nieuwe modellen gevonden in de map: " + ", ".join(nieuw)
-            return "Geen nieuwe modellen in de map."
-        def chain():
-            self._run_bg(updater.check_and_download, "Auto-update bij start")
-        self._run_bg(job, "Modellenmap scannen", on_done=chain)
+    # ---------------- opbouw ----------------
 
-    def _poll_queue(self):
-        """Elke 200 ms: wachtrij leegwerken (ENKEL in de hoofdthread)."""
-        self.gui_q.poll()
-        self.after(200, self._poll_queue)
+    def _build(self):
+        # Zijbalk (links, paars)
+        side = tk.Frame(self, bg=PURPLE, width=240)
+        side.pack(side=tk.LEFT, fill=tk.Y)
+        side.pack_propagate(False)
 
-    # ---------- opbouw ----------
-
-    def _build_header(self):
-        header = tk.Frame(self, bg=PURPLE)
-        header.pack(fill=tk.X)
-        inner = tk.Frame(header, bg=PURPLE)
-        inner.pack(fill=tk.X, padx=20, pady=14)
-        left = tk.Frame(inner, bg=PURPLE)
-        left.pack(side=tk.LEFT)
-        tk.Label(left, text="LLM Hub", font=("Segoe UI", 20, "bold"),
+        top = tk.Frame(side, bg=PURPLE)
+        top.pack(fill=tk.X, padx=18, pady=(20, 10))
+        tk.Label(top, text="LLM Hub", font=("Segoe UI", 22, "bold"),
                  fg="white", bg=PURPLE).pack(anchor="w")
-        tk.Label(left, text="Lokale LLM's installeren, presets en volledige "
-                 "geheugendatabase", font=("Segoe UI", 10),
-                 fg="#e6dcff", bg=PURPLE).pack(anchor="w")
-        right = tk.Frame(inner, bg=PURPLE)
-        right.pack(side=tk.RIGHT)
-        tk.Label(right, text=f"v{version.APP_VERSION}", font=("Segoe UI", 10, "bold"),
-                 fg="white", bg=PURPLE).pack(anchor="e")
+        tk.Label(top, text="Lokale LLM's met geheugen\nen GitHub-connectors",
+                 font=("Segoe UI", 9), fg="#d9ccff", bg=PURPLE,
+                 justify="left").pack(anchor="w", pady=(2, 0))
 
-    def _build_body(self):
-        body = tk.Frame(self, bg=BG)
-        body.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
-
-        # Linkerkolom: presets en acties
-        left = tk.Frame(body, bg=BG)
-        left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 12))
-
-        card = tk.Frame(left, bg="white", bd=0, highlightthickness=1,
-                        highlightbackground="#e2e0ef")
-        card.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(card, text="Preset installeren", font=("Segoe UI", 12, "bold"),
-                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 2))
-        tk.Label(card, text="Kant-en-klare modelpakketten:", font=("Segoe UI", 9),
-                 bg="white", fg=TEXT_MUTED).pack(anchor="w", padx=14, pady=(0, 8))
+        tk.Label(side, text="PRESETS", font=("Segoe UI", 9, "bold"),
+                 fg="#bfaaff", bg=PURPLE).pack(anchor="w", padx=18, pady=(16, 6))
         for name, (titel, omschrijving) in PRESET_INFO.items():
-            self._preset_button(card, name, titel, omschrijving)
+            self._sidebar_preset(side, name, titel, omschrijving)
 
-        card2 = tk.Frame(left, bg="white", highlightthickness=1,
-                         highlightbackground="#e2e0ef")
-        card2.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(card2, text="Sleutels, connectors & updates", font=("Segoe UI", 12, "bold"),
-                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
-        ttk.Button(card2, text="API-sleutel aanmaken",
-                   command=self.make_key).pack(fill=tk.X, padx=14, pady=4)
-        ttk.Button(card2, text="GitHub verbinden",
-                   command=self.connect_github).pack(fill=tk.X, padx=14, pady=4)
-        ttk.Button(card2, text="GitHub-status",
-                   command=self.github_status).pack(fill=tk.X, padx=14, pady=4)
-        ttk.Button(card2, text="Update controleren",
-                   command=lambda: self._run_bg(updater.check_and_download,
-                                                "Update-check")).pack(
-            fill=tk.X, padx=14, pady=(4, 12))
+        # Onderin de zijbalk: het versienummer
+        tk.Label(side, text=f"v{version.APP_VERSION}", font=("Segoe UI", 9, "bold"),
+                 fg="#d9ccff", bg=PURPLE).pack(side=tk.BOTTOM, anchor="w",
+                                               padx=18, pady=12)
 
-        card3 = tk.Frame(left, bg="white", highlightthickness=1,
-                         highlightbackground="#e2e0ef")
-        card3.pack(fill=tk.BOTH, expand=True)
-        tk.Label(card3, text="Geïnstalleerde modellen", font=("Segoe UI", 12, "bold"),
-                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
-        self.model_list = tk.Listbox(card3, bd=0, highlightthickness=0,
-                                     font=("Segoe UI", 9), activestyle="none")
-        self.model_list.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 6))
-        self.model_list.bind("<Double-Button-1>",
-                             lambda e: self.open_chat())
-        ttk.Button(card3, text="Chatten met selectie",
-                   command=self.open_chat).pack(fill=tk.X, padx=14, pady=(0, 4))
-        ttk.Button(card3, text="Eigen model (.gguf) toevoegen",
-                   command=self.add_own_model).pack(fill=tk.X, padx=14, pady=(0, 4))
-        ttk.Button(card3, text="Modellenmap openen",
-                   command=self.open_models_dir).pack(fill=tk.X, padx=14, pady=(0, 4))
-        ttk.Button(card3, text="Modellenmap opnieuw scannen",
-                   command=self.rescan).pack(fill=tk.X, padx=14, pady=(0, 12))
+        # Hoofdgebied (rechts)
+        main = tk.Frame(self, bg=BG)
+        main.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # Rechterkolom: log
-        right = tk.Frame(body, bg=BG)
-        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        logcard = tk.Frame(right, bg="white", highlightthickness=1,
-                           highlightbackground="#e2e0ef")
-        logcard.pack(fill=tk.BOTH, expand=True)
-        tk.Label(logcard, text="Activiteit", font=("Segoe UI", 12, "bold"),
-                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
-        self.log = scrolledtext.ScrolledText(logcard, bd=0, highlightthickness=0,
-                                             font=("Consolas", 9), bg="#fafafd")
-        self.log.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 12))
+        tk.Label(main, text="Geïnstalleerde modellen", font=("Segoe UI", 14, "bold"),
+                 bg=BG, fg=TEXT).pack(anchor="w", padx=20, pady=(18, 8))
 
-        # Onderste kaart: map openen + verwijderen
-        footcard = tk.Frame(right, bg="white", highlightthickness=1,
-                            highlightbackground="#e2e0ef")
-        footcard.pack(fill=tk.X, pady=(0, 0))
-        tk.Label(footcard, text="Beheer", font=("Segoe UI", 12, "bold"),
-                 bg="white", fg="#222").pack(anchor="w", padx=14, pady=(12, 6))
-        ttk.Button(footcard, text="Modellenmap openen",
-                   command=self.open_models_dir).pack(fill=tk.X, padx=14, pady=(0, 4))
-        ttk.Button(footcard, text="App verwijderen",
-                   command=self.uninstall).pack(fill=tk.X, padx=14, pady=(0, 12))
+        listcard = tk.Frame(main, bg=CARD, highlightthickness=1,
+                            highlightbackground=EDGE)
+        listcard.pack(fill=tk.BOTH, expand=True, padx=20, pady=(0, 12))
+        self.model_list = tk.Listbox(listcard, bd=0, highlightthickness=0,
+                                     font=("Segoe UI", 10), activestyle="none",
+                                     bg=CARD, fg=TEXT, selectbackground="#efe9ff",
+                                     selectforeground=TEXT)
+        self.model_list.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
+        self.model_list.bind("<Double-Button-1>", lambda e: self.open_chat())
 
-    def _preset_button(self, parent, name: str, titel: str, omschrijving: str):
-        row = tk.Frame(parent, bg=parent["bg"])
-        row.pack(fill=tk.X, padx=14, pady=4)
-        btn = tk.Button(row, text=titel, anchor="w", bd=0, cursor="hand2",
-                        font=("Segoe UI", 10, "bold"), fg="white", bg=PURPLE,
-                        activebackground=PURPLE_DARK, activeforeground="white",
-                        padx=12, pady=6,
-                        command=lambda: self.install_preset(name))
-        btn.pack(fill=tk.X)
-        tk.Label(row, text=omschrijving, font=("Segoe UI", 8),
-                 bg=parent["bg"], fg=TEXT_MUTED).pack(anchor="w", padx=2)
+        acties = tk.Frame(listcard, bg=CARD)
+        acties.pack(fill=tk.X, padx=12, pady=(0, 12))
+        self._btn(acties, "▶  Chatten met selectie", self.open_chat, primary=True)
+        self._btn(acties, "＋  Eigen model (.gguf) toevoegen", self.add_own_model)
+        self._btn(acties, "↻  Modellenmap opnieuw scannen", self.rescan)
 
-    def _build_statusbar(self):
-        bar = tk.Frame(self, bg="#ebe8f7")
+        # Twee kolommen onderin: Wissel & Beheer
+        onder = tk.Frame(main, bg=BG)
+        onder.pack(fill=tk.X, padx=20, pady=(0, 12))
+        onder.columnconfigure(0, weight=1)
+        onder.columnconfigure(1, weight=1)
+
+        wissel = tk.Frame(onder, bg=CARD, highlightthickness=1,
+                          highlightbackground=EDGE)
+        wissel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        self._accent(wissel)
+        tk.Label(wissel, text="Verbindingen", font=("Segoe UI", 11, "bold"),
+                 bg=CARD, fg=TEXT).pack(anchor="w", padx=14, pady=(14, 6))
+        self.github_label = tk.Label(wissel, text="GitHub: controleren...",
+                                     font=("Segoe UI", 9), bg=CARD, fg=MUTED)
+        self.github_label.pack(anchor="w", padx=14)
+        self._btn(wissel, "🔑  GitHub verbinden", self.connect_github)
+        self._btn(wissel, "ℹ  GitHub-status", self.github_status)
+        self._btn(wissel, "🗝  API-sleutel aanmaken", self.make_key)
+
+        beheer = tk.Frame(onder, bg=CARD, highlightthickness=1,
+                          highlightbackground=EDGE)
+        beheer.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self._accent(beheer)
+        tk.Label(beheer, text="Beheer & updates", font=("Segoe UI", 11, "bold"),
+                 bg=CARD, fg=TEXT).pack(anchor="w", padx=14, pady=(14, 6))
+        self._btn(beheer, "📁  Modellenmap openen", self.open_models_dir)
+        self._btn(beheer, "⬇  Update controleren",
+                  lambda: self._run_bg(updater.check_and_download, "Update-check"))
+        self._btn(beheer, "🗑  App verwijderen", self.uninstall)
+
+        # Statusbalk
+        bar = tk.Frame(self, bg="#eceaf4")
         bar.pack(fill=tk.X, side=tk.BOTTOM)
         self.status = tk.Label(bar, text="Klaar.", font=("Segoe UI", 9),
-                               bg="#ebe8f7", fg=TEXT_MUTED, anchor="w")
-        self.status.pack(fill=tk.X, padx=14, pady=5)
+                               bg="#eceaf4", fg=MUTED, anchor="w")
+        self.status.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=14, pady=6)
+        self.pill_modellen = tk.Label(bar, text="— modellen", font=("Segoe UI", 8, "bold"),
+                                      bg="#ddd8ee", fg=MUTED, padx=10, pady=3)
+        self.pill_modellen.pack(side=tk.RIGHT, padx=(4, 10))
+        self.pill_github = tk.Label(bar, text="GitHub: —", font=("Segoe UI", 8, "bold"),
+                                    bg="#ddd8ee", fg=MUTED, padx=10, pady=3)
+        self.pill_github.pack(side=tk.RIGHT, padx=(4, 4))
 
-    # ---------- acties ----------
+        self.refresh_models()
 
-    def _log(self, text: str):
-        self.log.insert(tk.END, text + "\n")
-        self.log.see(tk.END)
+    def _accent(self, card):
+        """Paarse accentstreep bovenin een kaart."""
+        tk.Frame(card, bg=PURPLE, height=3).pack(fill=tk.X)
+
+    def _sidebar_preset(self, side, name, titel, omschrijving):
+        btn = tk.Button(side, text=f"{titel}\n{omschrijving}", anchor="w",
+                        justify="left", bd=0, cursor="hand2",
+                        font=("Segoe UI", 9, "bold"), fg="white", bg=PURPLE_DARK,
+                        activebackground=PURPLE_SOFT, activeforeground="white",
+                        padx=12, pady=8,
+                        command=lambda: self.install_preset(name))
+        btn.pack(fill=tk.X, padx=14, pady=3)
+
+    def _btn(self, parent, text, command, primary=False):
+        if primary:
+            b = tk.Button(parent, text=text, command=command, bd=0, cursor="hand2",
+                          font=("Segoe UI", 10, "bold"), fg="white", bg=PURPLE,
+                          activebackground=PURPLE_DARK, activeforeground="white",
+                          anchor="w", padx=12, pady=7)
+        else:
+            b = tk.Button(parent, text=text, command=command, bd=0, cursor="hand2",
+                          font=("Segoe UI", 9), fg=TEXT, bg="#f0edfa",
+                          activebackground="#e2dcf5", activeforeground=TEXT,
+                          anchor="w", padx=12, pady=6)
+        b.pack(fill=tk.X, pady=3)
+        return b
+
+    # ---------------- status & wachtrij ----------------
+
+    def _poll_queue(self):
+        self.gui_q.poll()
+        self.after(200, self._poll_queue)
 
     def _set_status(self, text: str):
         self.status.config(text=text)
 
     def _run_bg(self, func, label: str, on_done=None):
-        """Draait func in een achtergrondthread via de veilige wachtrij."""
         if self._busy:
             self._set_status("Even geduld - er loopt al een taak...")
             return
@@ -217,27 +211,56 @@ class LLMHubApp(tk.Tk):
 
     def _finish(self, label: str, result, on_done=None):
         self._busy = False
-        self._log(f"[{label}] {result}")
-        self._set_status(f"{label} afgerond.")
+        self._set_status(f"{label}: {result}")
         if on_done:
             on_done()
+
+    # ---------------- acties ----------------
+
+    def _startup(self):
+        """Bij start: modellen scannen, GitHub-status checken, update-check."""
+        def scan_job():
+            nieuw = localmodels.scan_models_dir()
+            if nieuw:
+                return "Nieuwe modellen gevonden: " + ", ".join(nieuw)
+            return "Modellenmap gecontroleerd."
+        def gh_chain():
+            def gh_job():
+                return connectors.github_status()
+            self._run_bg(gh_job, "GitHub-status", on_done=self._gh_pill)
+            self._run_bg(updater.check_and_download, "Auto-update bij start")
+        self._run_bg(scan_job, "Modellenmap scannen",
+                     on_done=lambda: (self.refresh_models(), gh_chain()))
+
+    def _gh_pill(self):
+        """Zet de GitHub-status in de statusbalk nadat hij gecontroleerd is."""
+        tekst = self.status.cget("text")
+        if "verbonden als" in tekst:
+            login = tekst.split("verbonden als", 1)[1].split(".")[0].strip()
+            self.pill_github.config(text=f"GitHub: {login}", bg="#d3ecd9", fg=GREEN)
+        elif "niet verbonden" in tekst:
+            self.pill_github.config(text="GitHub: niet verbonden")
 
     def refresh_models(self):
         self.model_list.delete(0, tk.END)
         conn = db.connect()
         for m in db.list_models(conn):
             mb = m["size_bytes"] / (1024 * 1024)
-            self.model_list.insert(tk.END, f"{m['name']}  ({mb:.0f} MB)")
+            self.model_list.insert(tk.END, f"✅  {m['name']}   {mb:.0f} MB")
         conn.close()
-        if not self.model_list.size():
-            self.model_list.insert(tk.END, "Nog geen modellen - kies links een preset.")
+        aantal = self.model_list.size()
+        if not aantal:
+            self.model_list.insert(tk.END, "(nog geen modellen - kies links een preset)")
+        self.pill_modellen.config(
+            text=f"{aantal} model{'len' if aantal != 1 else ''}",
+            bg="#d3ecd9" if aantal else "#ddd8ee", fg=GREEN if aantal else MUTED)
 
     def _selected_model(self):
         sel = self.model_list.curselection()
         if not sel:
             return None
         naam = self.model_list.get(sel[0])
-        return naam.rsplit("  (", 1)[0].strip()
+        return naam.rsplit("   ", 1)[0].replace("✅  ", "").strip()
 
     def open_chat(self):
         name = self._selected_model()
@@ -253,11 +276,9 @@ class LLMHubApp(tk.Tk):
         ChatWindow(self, name)
 
     def open_models_dir(self):
-        """Open de modellenmap in Explorer zodat je er bestanden in kunt zetten."""
         try:
             pad = localmodels.open_models_dir()
-            self._log(f"[Map] Geopend: {pad}")
-            self._set_status("Modellenmap geopend in Explorer.")
+            self._set_status(f"Modellenmap geopend: {pad}")
         except Exception as exc:
             self._set_status(f"Kon de map niet openen: {exc}")
 
@@ -272,7 +293,6 @@ class LLMHubApp(tk.Tk):
         self._run_bg(job, f"Preset '{name}' installeren", on_done=self.refresh_models)
 
     def add_own_model(self):
-        """Eigen .gguf-bestand kiezen; wordt gekopieerd naar de modellenmap."""
         pad = filedialog.askopenfilename(
             title="Kies een GGUF-model",
             filetypes=[("GGUF modellen", "*.gguf"), ("Alle bestanden", "*.*")])
@@ -289,11 +309,10 @@ class LLMHubApp(tk.Tk):
             nieuw = localmodels.scan_models_dir()
             if nieuw:
                 return "Geregistreerd: " + ", ".join(nieuw)
-            return "Geen nieuwe .gguf-bestanden gevonden in de modellenmap."
+            return "Geen nieuwe .gguf-bestanden gevonden."
         self._run_bg(job, "Modellenmap scannen", on_done=self.refresh_models)
 
     def uninstall(self):
-        """Start de uninstaller van de geïnstalleerde app (indien aanwezig)."""
         exe_dir = (sys.executable if getattr(sys, "frozen", False)
                    else os.path.abspath(__file__))
         uninstaller = os.path.join(os.path.dirname(exe_dir), "uninstall.exe")
@@ -301,13 +320,12 @@ class LLMHubApp(tk.Tk):
             messagebox.showinfo(
                 "App verwijderen",
                 "Geen uninstaller gevonden - je draait waarschijnlijk de losse "
-                "exe. Installeer via LLMHub-Setup.exe voor een uninstaller, of "
-                "verwijder de exe gewoon handmatig.")
+                "exe. Installeer via LLMHub-Setup.exe voor een uninstaller.")
             return
         if not messagebox.askyesno(
                 "App verwijderen",
-                "Het verwijderprogramma van LLM Hub wordt gestart.\nWindows "
-                "vraagt om beheerdersrechten. Doorgaan?"):
+                "Het verwijderprogramma van LLM Hub wordt gestart.\n"
+                "Doorgaan?"):
             return
         self.destroy()
         subprocess.Popen([uninstaller])
@@ -316,13 +334,11 @@ class LLMHubApp(tk.Tk):
         conn = db.connect()
         raw = apikey.create_key(conn, "startschermsleutel")
         conn.close()
-        self._log("[Sleutel] Nieuwe API-sleutel aangemaakt (gekopieerd naar klembord)")
         self.clipboard_clear()
         self.clipboard_append(raw)
         self._set_status("API-sleutel gekopieerd naar je klembord - opslaan!")
 
     def connect_github(self):
-        """GitHub-token vragen en lokaal opslaan; de AI kan het daarna gebruiken."""
         token = simpledialog.askstring(
             "GitHub verbinden",
             "Plak je GitHub Personal Access Token.\n\n"
@@ -335,15 +351,14 @@ class LLMHubApp(tk.Tk):
 
         def job():
             return connectors.set_github_token(token)
-        self._run_bg(job, "GitHub verbinden")
+        self._run_bg(job, "GitHub verbinden", on_done=self._gh_pill)
 
     def github_status(self):
         def job():
             return connectors.github_status()
-        self._run_bg(job, "GitHub-status")
+        self._run_bg(job, "GitHub-status", on_done=self._gh_pill)
 
 
 if __name__ == "__main__":
     app = LLMHubApp()
-    app.refresh_models()
     app.mainloop()
