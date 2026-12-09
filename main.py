@@ -6,10 +6,12 @@ Commands:
     python main.py preset apply klein        # preset installeren (model downloaden)
     python main.py pull <model-url>          # GGUF-model downloaden
     python main.py list                      # geinstalleerde modellen
-    python main.py chat <model-name>         # chatten met DB-tooltoegang
+    python main.py chat <model-name>         # chatten met DB- en GitHub-tools
     python main.py key create <naam>         # API-sleutel (eenmalig zichtbaar)
     python main.py key list                  # sleutels (alleen prefix)
     python main.py key revoke <prefix>       # sleutel intrekken
+    python main.py connector status          # connector-status tonen
+    python main.py connector github <token>  # GitHub-token instellen (lokaal)
     python main.py update                    # auto-update check (nieuwste .exe)
 """
 
@@ -17,6 +19,7 @@ import argparse
 import sys
 
 import apikey
+import connectors
 import db
 import downloader
 import preset
@@ -35,7 +38,7 @@ def cmd_preset(args) -> None:
         except KeyError as exc:
             print(exc)
             sys.exit(1)
-        print(f"Preset '{args.name}' wordt geinstalleerd...")
+        print(f"Preset '{args.name}' wordt geïnstalleerd...")
         path = downloader.download_model(cfg["model_url"])
         conn = db.connect()
         preset.apply_preset(conn, args.name, str(path), path.stat().st_size,
@@ -87,6 +90,14 @@ def cmd_key(args) -> None:
     conn.close()
 
 
+def cmd_connector(args) -> None:
+    if args.connector_cmd == "status":
+        print(connectors.github_status())
+    elif args.connector_cmd == "github":
+        print(connectors.set_github_token(args.token))
+        print("De AI kan GitHub nu gebruiken via de gh_* tools tijdens het chatten.")
+
+
 def cmd_update() -> None:
     print(updater.check_and_download())
 
@@ -106,7 +117,7 @@ def main() -> None:
 
     sub.add_parser("list", help="List installed models")
 
-    p_chat = sub.add_parser("chat", help="Chat with a model (DB tool access)")
+    p_chat = sub.add_parser("chat", help="Chat with a model (DB + connector tools)")
     p_chat.add_argument("model")
 
     p_key = sub.add_parser("key", help="Manage API keys")
@@ -116,6 +127,12 @@ def main() -> None:
     key_sub.add_parser("list", help="List API keys (prefix only)")
     p_key_revoke = key_sub.add_parser("revoke", help="Revoke an API key")
     p_key_revoke.add_argument("prefix", help="Key prefix (first 8 characters)")
+
+    p_conn = sub.add_parser("connector", help="Connectors beheren (o.a. GitHub)")
+    conn_sub = p_conn.add_subparsers(dest="connector_cmd", required=True)
+    conn_sub.add_parser("status", help="Connector-status tonen")
+    p_gh = conn_sub.add_parser("github", help="GitHub-token instellen")
+    p_gh.add_argument("token", help="GitHub Personal Access Token")
 
     sub.add_parser("update", help="Check for a newer version and download it")
 
@@ -130,6 +147,8 @@ def main() -> None:
         cmd_chat(args.model)
     elif args.cmd == "key":
         cmd_key(args)
+    elif args.cmd == "connector":
+        cmd_connector(args)
     elif args.cmd == "update":
         cmd_update()
 

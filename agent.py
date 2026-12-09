@@ -4,10 +4,15 @@ Runs a local GGUF model and gives it FULL ACCESS to the DB via tools
 (arbitrary SQL, remember/recall, notes). The database stays local in
 ~/.llm_hub. De toollogica wordt gedeeld door de CLI (agent.chat_loop)
 en het chatvenster (chat_window.py).
+
+Nieuw: CONNECTORS - als GitHub is verbonden (connectors.py) krijgt de
+AI extra tools om repos te bekijken, bestanden te lezen en issues te
+maken. Zonder token werken die tools niet en wijzen ze dat netjes.
 """
 
 import json
 
+import connectors
 import db
 
 SYSTEM_PROMPT = """You are a helpful assistant with a local memory database.
@@ -17,10 +22,29 @@ You have FULL read/write access. Tools:
 - recall(key): read a stored fact
 - add_note(text): append a free-text note
 - search_notes(text): find notes containing text
+GitHub connector tools (work only if the user connected GitHub):
+- gh_list_repos(): list the user's GitHub repositories
+- gh_read_file(owner, repo, path): read a file from a GitHub repo
+- gh_list_issues(owner, repo): list open issues of a repo
+- gh_create_issue(owner, repo, title, body): create a new issue
+- gh_list_commits(owner, repo): list recent commits of a repo
 Call tools by replying with a single JSON line:
 {"tool": "sql", "args": {"query": "..."}}
+If a connector tool says GitHub is not connected, tell the user to use
+the 'GitHub verbinden' button in the main screen.
 If you do not need a tool, answer the user directly with plain text.
 """
+
+
+def _gh(tool_fn):
+    """Wikkel een connector-functie in de (conn, args)-toolvorm."""
+    def wrapped(conn, a):
+        try:
+            return tool_fn(**a)
+        except TypeError as exc:
+            return f"ERROR: verkeerde argumenten voor deze tool ({exc})."
+    return wrapped
+
 
 TOOLS_DOC = {
     "sql": lambda conn, a: _run_sql(conn, a["query"]),
@@ -28,6 +52,11 @@ TOOLS_DOC = {
     "recall": lambda conn, a: _recall(conn, a["key"]),
     "add_note": lambda conn, a: _add_note(conn, a["text"]),
     "search_notes": lambda conn, a: _search_notes(conn, a["text"]),
+    "gh_list_repos": _gh(connectors.gh_list_repos),
+    "gh_read_file": _gh(connectors.gh_read_file),
+    "gh_list_issues": _gh(connectors.gh_list_issues),
+    "gh_create_issue": _gh(connectors.gh_create_issue),
+    "gh_list_commits": _gh(connectors.gh_list_commits),
 }
 
 
@@ -90,6 +119,10 @@ def chat_loop(model_path: str) -> None:
     llm = Llama(model_path=model_path, n_ctx=4096, verbose=False)
 
     print("LLM Hub chat (full DB access enabled). Type 'exit' to quit.")
+    try:
+        print(connectors.github_status())
+    except Exception:
+        pass
     history = [{"role": "system", "content": SYSTEM_PROMPT}]
     while True:
         user = input("you> ").strip()
