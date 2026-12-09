@@ -1,4 +1,4 @@
-";" LLM Hub installer - nieuwste versie - Windows .exe met auto-update.
+; LLM Hub installer - nieuwste versie - Windows .exe met auto-update.
 
 ; Installeert LLM Hub in Program Files met startmenu- en
 ; bureaublad-snelkoppeling, en registreert een verwijderprogramma
