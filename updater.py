@@ -12,7 +12,7 @@ Installatie van de nieuwe exe (v1.6.1-fix):
    gebrek aan schrijfrechten).
 2. Probeert de oude exe te vervangen; lukt dat door rechten niet,
    dan wordt de INSTALLER gestart (LLMHub-Setup.exe van dezelfde
-   release) die als beheerder de oude bestelden vervangt en de
+   release) die als beheerder de oude bestanden vervangt en de
    snelkoppelingen bijwerkt - de app sluit zichzelf dan netjes af.
 3. Maakt eerst van de oude exe een backup (LLMHub.old.exe).
 
@@ -128,6 +128,12 @@ def _setup_url_for_tag(tag: str) -> str:
     return f"https://github.com/{REPO}/releases/download/{tag}/LLMHub-Setup.exe"
 
 
+def _last_tag() -> str:
+    """Tag van de nieuwste release (voor de installer-download).""
+    tag, _ = latest_release()
+    return tag
+
+
 def _run_setup_installer(setup_path: Path) -> None:
     """Start de installer als admin; deze vervangt oude bestanden netjes."""
     subprocess.Popen(
@@ -156,9 +162,9 @@ def _install_update(dest_new: Path) -> str:
         os.rename(cur, old)
         os.replace(dest_new, cur)
     except PermissionError:
-        # Program Files: gewone gebruiker mag niet schrijven. Plan B:
-        # de INSTALLER (LLMHub-Setup.exe) als beheerder starten; die
-        # vervangt de oude bestellen en werkt snelkoppelingen bij.
+        # Program Files: een gewone gebruiker mag daar niet schrijven.
+        # Plan B: de INSTALLER (LLMHub-Setup.exe) als beheerder starten;
+        # die vervangt de oude bestanden en werkt snelkoppelingen bij.
         try:
             setup = dest_new.with_name("LLMHub-Setup.new.exe")
             _download_to(_setup_url_for_tag(_last_tag()), setup)
@@ -167,23 +173,17 @@ def _install_update(dest_new: Path) -> str:
                     "staat, wordt nu de INSTALLER gestart (beheerdersvenster "
                     "kan verschijnen - klik 'Ja'). Sluit deze app daarna "
                     "zodat de installer de oude bestanden kan vervangen.")
-            except Exception as exc:
+        except Exception as exc:
             return (f"Nieuwe versie staat klaar op {dest_new}, maar de oude exe "
-                "kon niet vervangen (rechten). Start de app een keer als "
-                "beheerder (rechtermuis > Als administrator uitvoeren) en "
-                "controleer dan opnieuw op updates.")
+                    "kon niet vervangen (rechten). Start de app een keer als "
+                    "beheerder (rechtermuis > Als administrator uitvoeren) en "
+                    f"controleer dan opnieuw op updates. Detail: {exc}")
     except Exception as exc:
         return (f"Update klaar ({dest_new}), maar automatisch vervangen lukte "
                 f"niet ({exc}). Sluit de app, verwijder LLMHub.exe en hernoem "
                 "LLMHub.new.exe naar LLMHub.exe.")
     return ("Nieuwe versie is klaargezet! Start LLMHub opnieuw - hij draait "
             "dan in de nieuwste versie.")
-
-
-def _last_tag() -> str:
-    """Tag van de nieuwste release (voor de installer-download).""
-    tag, _ = latest_release()
-    return tag
 
 
 def check_and_download() -> str:
@@ -207,9 +207,13 @@ def check_and_download() -> str:
         return f"Je hebt de nieuwste versie ({version.APP_VERSION})."
     url = None
     for asset in assets:
-        if str(asset.get("name", "")).lower().endswith(".exe"):
+        naam = str(asset.get("name", "")).lower()
+        # Voorkeur: de losse app-exe (niet de installer zelf).
+        if naam == "llmhub.exe":
             url = asset["browser_download_url"]
             break
+        if naam.endswith(".exe") and url is None:
+            url = asset["browser_download_url"]
     if url is None:
         url = f"https://github.com/{REPO}/releases/download/{tag}/LLMHub.exe"
     return download_asset(url, tag)
