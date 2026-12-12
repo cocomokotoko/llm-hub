@@ -8,6 +8,7 @@ Vernieuwde interface:
 - Status-pills onderin (modellen, GitHub, versie)
 - Connectors-check bij start: staat je GitHub-token er, dan zie je
   direct wie er verbonden is
+- STUDIE (v1.8.0): notities, flashcards, AI-hulp en mindmap per vak
 
 Thread-veiligheid: alle achtergrondtaken lopen via GuiQueue
 (githread.py); geen enkele thread raakt tkinter direct aan.
@@ -109,6 +110,7 @@ class LLMHubApp(tk.Tk):
         acties = tk.Frame(listcard, bg=CARD)
         acties.pack(fill=tk.X, padx=12, pady=(0, 12))
         self._btn(acties, "▶  Chatten met selectie", self.open_chat, primary=True)
+        self._btn(acties, "📚  Studiefunctie openen (leren + mindmap)", self.open_study)
         self._btn(acties, "＋  Eigen model (.gguf) toevoegen", self.add_own_model)
         self._btn(acties, "↻  Modellenmap opnieuw scannen", self.rescan)
 
@@ -262,6 +264,16 @@ class LLMHubApp(tk.Tk):
         naam = self.model_list.get(sel[0])
         return naam.rsplit("   ", 1)[0].replace("✅  ", "").strip()
 
+    def _eerste_of_geselecteerd_model(self):
+        """Geselecteerd model, of anders het eerste geïnstalleerde."""
+        name = self._selected_model()
+        if name:
+            return name
+        items = self.model_list.get(0, tk.END)
+        if items and not items[0].startswith("(nog geen"):
+            return items[0].rsplit("   ", 1)[0].replace("✅  ", "").strip()
+        return None
+
     def open_chat(self):
         name = self._selected_model()
         if not name:
@@ -274,6 +286,21 @@ class LLMHubApp(tk.Tk):
             self._set_status("Dat is geen geïnstalleerd model.")
             return
         ChatWindow(self, name)
+
+    def open_study(self):
+        """Open het studie-venster (notities, flashcards, AI-hulp, mindmap)."""
+        name = self._eerste_of_geselecteerd_model()
+        if not name:
+            self._set_status("Installeer eerst een model (kies links een preset).")
+            return
+        conn = db.connect()
+        bestaat = db.get_model_path(conn, name)
+        conn.close()
+        if not bestaat:
+            self._set_status("Dat is geen geïnstalleerd model.")
+            return
+        import study
+        study.open_studie(self, name)
 
     def open_models_dir(self):
         try:
