@@ -3,8 +3,8 @@
 Tekent een live-mindmap van de echte SQLite-database (~/.llm_hub/memory.db):
 - elke tabel is een knoop, kolommen hangen eronder
 - rij-aantallen en kolomtypes worden getoond
-- veldjes tussen tabellen (foreign keys, vectors.ref_id -> notes/kv)
-  worden als lijn getekend
+- verwijzingen tussen tabellen (foreign keys, vectors.ref_id -> notes)
+  worden als stippellijn getekend
 - 'Verversen' leest opnieuw uit; niets wordt hier geschreven
 
 Alleen-lezen: deze module doet uitsluitend SELECT/PRAGMA-query's.
@@ -20,7 +20,6 @@ PURPLE_DARK = "#5a3de6"
 EDGE = "#e4e0f2"
 TBL_W = 170
 COL_H = 24
-GAP_Y = 46
 
 
 def collect_schema():
@@ -72,7 +71,8 @@ class DbGraphWindow(tk.Toplevel):
     def _build(self):
         top = tk.Frame(self, bg="#f4f2fa")
         top.pack(fill=tk.X, padx=12, pady=(10, 4))
-        tk.Label(top, text="Live inhoud van memory.db", font=("Segoe UI", 10, "bold"),
+        tk.Label(top, text="Live inhoud van memory.db",
+                 font=("Segoe UI", 10, "bold"),
                  bg="#f4f2fa").pack(side=tk.LEFT)
         tk.Button(top, text="Verversen", bd=0, cursor="hand2",
                   font=("Segoe UI", 9, "bold"), fg="white", bg=PURPLE,
@@ -96,39 +96,33 @@ class DbGraphWindow(tk.Toplevel):
     def _layout(self):
         x = 70
         self._pos = {}
-        for i, t in enumerate(self.schema):
-            # gecentreerde kolomlijst onder de tabelknoop
-            hoogte = len(t["cols"]) * COL_H
+        for t in self.schema:
             self._pos[t["name"]] = (x, 60)
-            t["_x"] = x
             x += TBL_W + 40
 
     def _draw(self):
         c = self.canvas
         c.delete("all")
-        # hoofdknoop
-        wortel_x = 60
-        wortel_y = 20
-        c.create_text(wortel_x, wortel_y, text="🗂  memory.db",
-                      font=("Segoe UI", 11, "bold"), fill="white",
+        c.create_text(20, 20, text="🗂  memory.db",
+                      font=("Segoe UI", 11, "bold"),
                       fill=PURPLE_DARK, anchor="w")
 
-        # verbindingslijnen van tabel naar tabel (links)
-        posities = self._pos
+        # verbindingslijnen tussen tabellen
         for t in self.schema:
-            x, y = posities[t["name"]]
+            x, y = self._pos[t["name"]]
             for (van, kolom, doel) in t["links"]:
-                if doel in posities and doel != t["name"]:
-                    dx, dy = posities[doel]
+                if doel in self._pos and doel != t["name"]:
+                    dx, dy = self._pos[doel]
                     c.create_line(x + TBL_W / 2, y,
                                   dx - TBL_W / 2, dy,
                                   fill="#e0b060", width=2, dash=(4, 3))
 
         for t in self.schema:
-            x, y = posities[t["name"]]
+            x, y = self._pos[t["name"]]
             y_tbl = y
             n_r = t["count"]
-            count_txt = f"? rijen" if n_r < 0 else f"{n_r} rij{'en' if n_r != 1 else ''}"
+            count_txt = "? rijen" if n_r < 0 else \
+                f"{n_r} rij{'en' if n_r != 1 else ''}"
             c.create_rectangle(x, y_tbl, x + TBL_W, y_tbl + 34,
                                fill=PURPLE_DARK, outline=EDGE)
             c.create_text(x + TBL_W / 2, y_tbl + 12, text=t["name"],
@@ -136,7 +130,7 @@ class DbGraphWindow(tk.Toplevel):
             c.create_text(x + TBL_W / 2, y_tbl + 26, text=count_txt,
                           font=("Segoe UI", 8), fill="#d9ccff")
             # kolommen
-            yy = y_tbl + 34 + GAP_Y / 2
+            yy = y_tbl + 34 + 14
             for kol in t["cols"]:
                 c.create_rectangle(x + 10, yy, x + TBL_W - 10, yy + COL_H - 6,
                                    fill="#efe9ff", outline=EDGE)
