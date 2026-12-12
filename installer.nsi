@@ -7,34 +7,34 @@
 ; elke CPU sinds 2011, dus er is geen aparte Compat-versie meer.
 
 Name "LLM Hub"
-OutFile "dist\\LLMHub-Setup.exe"
-InstallDir "$PROGRAMFILES64\\LLMHub"
+OutFile "dist\LLMHub-Setup.exe"
+InstallDir "$PROGRAMFILES64\LLMHub"
 RequestExecutionLevel admin
 Page directory
 Page instfiles
 
 Section "Installeren"
   SetOutPath $INSTDIR
-  File "dist\\LLMHub.exe"
+  File "dist\LLMHub.exe"
   ; Startmenu
-  CreateDirectory "$SMPROGRAMS\\LLM Hub"
-  CreateShortcut "$SMPROGRAMS\\LLM Hub\\LLM Hub.lnk" "$INSTDIR\\LLMHub.exe"
+  CreateDirectory "$SMPROGRAMS\LLM Hub"
+  CreateShortcut "$SMPROGRAMS\LLM Hub\LLM Hub.lnk" "$INSTDIR\LLMHub.exe"
   ; Bureaublad
-  CreateShortcut "$DESKTOP\\LLM Hub.lnk" "$INSTDIR\\LLMHub.exe"
+  CreateShortcut "$DESKTOP\LLM Hub.lnk" "$INSTDIR\LLMHub.exe"
   ; Verwijderen + schone registratie in Windows
-  WriteUninstaller "$INSTDIR\\uninstall.exe"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayName" "LLM Hub"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "DisplayVersion" "1.8.0"
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "UninstallString" '"$INSTDIR\\uninstall.exe"'
-  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub" "Publisher" "cocomokotoko"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "DisplayName" "LLM Hub"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "DisplayVersion" "1.8.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "Publisher" "cocomokotoko"
 SectionEnd
 
 Section "Uninstall"
-  Delete "$INSTDIR\\LLMHub.exe"
-  Delete "$INSTDIR\\uninstall.exe"
+  Delete "$INSTDIR\LLMHub.exe"
+  Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\\LLM Hub\\LLM Hub.lnk"
-  RMDir "$SMPROGRAMS\\LLM Hub"
-  Delete "$DESKTOP\\LLM Hub.lnk"
-  DeleteRegKey HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LLMHub"
+  Delete "$SMPROGRAMS\LLM Hub\LLM Hub.lnk"
+  RMDir "$SMPROGRAMS\LLM Hub"
+  Delete "$DESKTOP\LLM Hub.lnk"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub"
 SectionEnd
