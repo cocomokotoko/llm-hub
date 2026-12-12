@@ -3,9 +3,9 @@
 Interactieve mindmap op een tkinter Canvas:
 - knopen slepen met de muis
 - dubbelklik = hernoemen, klik = selecteren
-- knoppen: kind toevoegen, topniveau toevoegen, verwijderen, opslaan
+- knoppen: kind toevoegen, topniveau toevoegen, verwijderen, opruimen
 - 'Genereer met AI': laat het geladen lokale model een inspringende
-  lijst maken en zet die om in knopen (ook te gebruiken zonder AI)
+  lijst maken en zet die om in knopen (ook handmatig te gebruiken)
 
 Opslag gebeurt per vak in de lokale database (study_nodes).
 """
@@ -14,7 +14,6 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
-import db
 import errorlog
 import study
 
@@ -55,45 +54,13 @@ class MindmapWindow(tk.Toplevel):
             id_map[n["id"]] = nid
             self.nodes[nid] = {"name": n["name"], "parent_id": None,
                                "x": 0, "y": 0}
-        # parent-indices vertalen (insert-volgorde = id-volgorde)
-        for nieuwe_id, oud in zip([n["id"] for n in ruw], ruw):
-            parent = oud["parent_id"]
-            self.nodes[id_map[nieuwe_id]]["parent_id"] = (
-                id_map[parent] if parent is not None and parent in id_map else None)
+        for n in ruw:
+            parent = n["parent_id"]
+            if parent is not None and parent in id_map:
+                self.nodes[id_map[n["id"]]]["parent_id"] = id_map[parent]
         if not self.nodes:
-            self._add_node(f"{self.subject}", None)
+            self._add_node(self.subject, None, 400, 40)
         self._layout()
-        self._redraw()
-
-    def _save(self):
-        """Sla op in databank-volgorde: topniveau eerst, dan kinderen."""
-        volgorde = []
-
-        def loop(parent):
-            for nid in sorted(self.nodes,
-                              key=lambda k: self.nodes[k]["y"] * 10000
-                              + self.nodes[k]["x"]):
-                pass
-        # simpeler: BFS vanaf topniveau
-        seen = set()
-        wachtrij = [nid for nid, n in self.nodes.items() if n["parent_id"] is None]
-        while wachtrij:
-            nid = wachtrij.pop(0)
-            if nid in seen:
-                continue
-            seen.add(nid)
-            volgorde.append(nid)
-            kinderen = [k for k, v in self.nodes.items()
-                        if v["parent_id"] == nid]
-            wachtrij.extend(sorted(kinderen, key=lambda k: self.nodes[k]["x"]))
-        for nid in self.nodes:
-            if nid not in seen:
-                volgorde.append(nid)
-        idx = {nid: i for i, nid in enumerate(volgorde)}
-        plat = [{"name": self.nodes[nid]["name"],
-                 "parent_id": None if self.nodes[nid]["parent_id"] is None
-                 else idx[self.nodes[nid]["parent_id"]]} for nid in volgorde]
-        study.save_nodes(self.subject, plat)
 
     def _add_node(self, name: str, parent_id, x=0.0, y=0.0):
         nid = self.next_id
@@ -105,41 +72,32 @@ class MindmapWindow(tk.Toplevel):
     # ---------------- layout & tekenen ----------------
 
     def _layout(self):
-        """Simpele schone layout: kinderen onder elkaar, ouders gecentreerd."""
+        """Automatische layout: bladeren naast elkaar, ouders gecentreerd."""
         kinderen = {}
         for nid, n in self.nodes.items():
             kinderen.setdefault(n["parent_id"], []).append(nid)
 
-        info = {}  # nid -> (bladbreedte, xmin)
+        info = {}   # nid -> (bladeenheid, xc-positie in eenheden)
         teller = [0.0]
 
         def meet(nid):
             kids = kinderen.get(nid, [])
             if not kids:
-                info[nid] = (1.0, teller[0])
+                info[nid] = (1.0, teller[0] + 0.5)
                 teller[0] += 1.0
             else:
                 totaal = 0.0
-                eerste = None
                 for k in kids:
-                    meet(k)
-                    totaal += info[k][0]
-                    if eerste is None:
-                        eerste = info[k][1]
-                info[nid] = (totaal, eerste + totaal / 2 - info[kids[-1]][0] / 2
-                             if False else eerste + (totaal - kids[-1] and 0))
-                # centreer op gemiddelde van eerste en laatste kind-blad
-                eerste_blad = info[kids[0]][1]
-                laatste_blad = info[kids[-1]][1]
-                info[nid] = (totaal, (eerste_blad + laatste_blad) / 2)
+                    totaal += meet(k)[0]
+                info[nid] = (totaal,
+                             (info[kids[0]][1] + info[kids[-1]][1]) / 2)
             return info[nid]
 
-        wortels = sorted(kinderen.get(None, []), key=lambda k: k)
-        for w in wortels:
+        for w in sorted(kinderen.get(None, []), key=lambda k: k):
             meet(w)
         for nid, n in self.nodes.items():
             if nid in info:
-                n["x"] = info[nid][1] * (NODE_W + 24)
+                n["x"] = 60 + info[nid][1] * (NODE_W + 24)
                 diepte = 0
                 p = n["parent_id"]
                 while p is not None:
@@ -151,7 +109,6 @@ class MindmapWindow(tk.Toplevel):
     def _redraw(self):
         c = self.canvas
         c.delete("all")
-        # verbindingslijnen eerst
         for nid, n in self.nodes.items():
             p = n["parent_id"]
             if p is not None and p in self.nodes:
@@ -174,7 +131,7 @@ class MindmapWindow(tk.Toplevel):
                           fill=tekstkleur, width=NODE_W - 14,
                           tags=(f"node{nid}",))
 
-    # ---------------- muur-interactie ----------------
+    # ---------------- interactie ----------------
 
     def _node_at(self, x: float, y: float):
         for nid, n in self.nodes.items():
@@ -217,6 +174,33 @@ class MindmapWindow(tk.Toplevel):
             self._save()
             self._redraw()
 
+    # ---------------- opslaan ----------------
+
+    def _save(self):
+        """Sla op in databank-volgorde: ouders vóór kinderen."""
+        volgorde = []
+        seen = set()
+        wachtrij = [nid for nid, n in self.nodes.items()
+                    if n["parent_id"] is None]
+        while wachtrij:
+            nid = wachtrij.pop(0)
+            if nid in seen:
+                continue
+            seen.add(nid)
+            volgorde.append(nid)
+            kinderen = sorted(
+                (k for k, v in self.nodes.items() if v["parent_id"] == nid),
+                key=lambda k: self.nodes[k]["x"])
+            wachtrij.extend(kinderen)
+        for nid in self.nodes:
+            if nid not in seen:
+                volgorde.append(nid)
+        idx = {nid: i for i, nid in enumerate(volgorde)}
+        plat = [{"name": self.nodes[nid]["name"],
+                 "parent_id": None if self.nodes[nid]["parent_id"] is None
+                 else idx[self.nodes[nid]["parent_id"]]} for nid in volgorde]
+        study.save_nodes(self.subject, plat)
+
     # ---------------- knoppen ----------------
 
     def add_child(self):
@@ -224,7 +208,8 @@ class MindmapWindow(tk.Toplevel):
             messagebox.showinfo("Mindmap", "Klik eerst op een knoop om een "
                                            "onderliggend punt aan te maken.")
             return
-        naam = simpledialog.askstring("Kind toevoegen", "Tekst van de nieuwe knoop:",
+        naam = simpledialog.askstring("Kind toevoegen",
+                                      "Tekst van de nieuwe knoop:",
                                       parent=self)
         if not naam or not naam.strip():
             return
@@ -265,6 +250,8 @@ class MindmapWindow(tk.Toplevel):
         self._save()
 
     def generate_ai(self):
+        """Laat het lokale model een inspringende lijst genereren en bouw
+        daar de mindmap uit op. Achtergrondthread; GUI-updates via GuiQueue."""
         if self._busy:
             return
         topic = simpledialog.askstring(
@@ -280,32 +267,25 @@ class MindmapWindow(tk.Toplevel):
 
         def runner():
             tekst = ""
+            fout = ""
             try:
-                with study.__dict__.get("_lock", threading.Lock()) if False else _noop():
-                    pass
                 llm = study.load_llm_sync(self.model_name)
-                tekst = study.gen_outlinesync(llm, topic)
+                tekst = study.gen_outline_sync(llm, topic)
             except Exception as exc:
                 errorlog.log_error("mindmap-ai", exc)
-                tekst = ""
-                self.gui_q.put(self._ai_fail, str(exc))
-            self.gui_q.put(self._ai_done, topic, tekst)
+                fout = str(exc)
+            self.gui_q.put(self._ai_done, topic, tekst, fout)
 
         threading.Thread(target=runner, daemon=True).start()
 
-    class _Noop:
-        def __enter__(self):
-            return None
-        def __exit__(self, *a):
-            return False
-
-    def _ai_fail(self, exc: str):
-        messagebox.showerror("Mindmap genereren",
-                             f"Het model kon niet laden of antwoorden:\n{exc}")
-
-    def _ai_done(self, topic: str, tekst: str):
+    def _ai_done(self, topic: str, tekst: str, fout: str):
         self._busy = False
         self.status.config(text="Klaar.")
+        if fout:
+            messagebox.showerror(
+                "Mindmap genereren",
+                f"Het model kon niet laden of antwoorden:\n{fout}")
+            return
         boom = study.parse_outline(tekst)
         if not boom:
             messagebox.showinfo(
@@ -321,9 +301,6 @@ class MindmapWindow(tk.Toplevel):
             self._add_node(n["name"],
                            None if parent is None else parent,
                            0, 0)
-        # parent_id was al index in de nieuwe lijst: klopt met _add_node-volgorde
-        for i, n in enumerate(plat):
-            self.nodes[i + 1]["parent_id"] = n["parent_id"]
         self._layout()
         self._save()
 
