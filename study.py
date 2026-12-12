@@ -16,7 +16,7 @@ import random
 import re
 import threading
 import tkinter as tk
-from tkinter import messagebox, scrolledtext, simpledialog, ttk
+from tkinter import messagebox, scrolledtext, ttk
 
 import db
 import errorlog
@@ -146,7 +146,7 @@ def save_nodes(subject: str, nodes):
 def parse_outline(text: str):
     """Zet een inspringende (bullet-)lijst om naar een boom: [[naam, kinderen]]
 
-    Werkt met 2+ spaties, tabs en bullets (-, *, •) - kleine modellen
+    Werkt met 2+ spaties, tabs en bullets (-, *, ·, •) - kleine modellen
     leveren vaak rommelige markdown, daarom tolerant parsen.
     """
     wortel = []
@@ -157,8 +157,8 @@ def parse_outline(text: str):
         inspring = len(regel) - len(regel.lstrip(" \t"))
         diepte = inspring // 2 + (1 if inspring % 2 else 0)
         naam = regel.strip()
-        naam = re.sub(r"^[-*•\u2022]\s*", "", naam)
-        naam = re.sub(r"^\d+[.\\)]\s*", "", naam)
+        naam = re.sub(r"^[-*•·\u2022]+\s*", "", naam)
+        naam = re.sub(r"^\d+[.)]\s*", "", naam)
         naam = naam.strip("`# ")
         if not naam:
             continue
@@ -179,7 +179,8 @@ def outline_to_nodes(boom):
     def loop(kinderen, parent_index):
         for naam, sub in kinderen:
             idx = len(nodes)
-            nodes.append({"name": naam, "parent_id": None if parent_index is None else parent_index})
+            nodes.append({"name": naam,
+                          "parent_id": None if parent_index is None else parent_index})
             loop(sub, idx)
     loop(boom, None)
     return nodes
@@ -196,11 +197,8 @@ STUDY_PROMPT = ("Je bent een vriendelijke studie-assistent voor school. "
                 "zonder tools en zonder JSON.")
 
 
-LLM_KON_NIET = "FOUT: het model kon niet geladen worden"
-
-
 def load_llm_sync(model_name: str):
-    """Laad het model in een achtergrondthread-context (llama_cpp zwaar import)."""
+    """Laad het model in een achtergrondthread (zware llama_cpp-import)."""
     from chat_window import prepare_dll_paths
     prepare_dll_paths()
     conn = db.connect()
@@ -221,7 +219,7 @@ def ask_ai_sync(llm, vraag: str) -> str:
     return (out["choices"][0]["message"]["content"] or "").strip()
 
 
-def gen_outlinesync(llm, topic: str) -> str:
+def gen_outline_sync(llm, topic: str) -> str:
     out = llm.create_chat_completion(
         messages=[{"role": "user", "content": OUTLINE_PROMPT.format(topic=topic)}],
         max_tokens=400)
@@ -317,8 +315,7 @@ class StudyWindow(tk.Toplevel):
         sel = self.note_list.curselection()
         if not sel:
             return
-        note_id = self._note_ids[sel[0]]
-        delete_note(note_id)
+        delete_note(self._note_ids[sel[0]])
         self.refresh_all()
 
     # ---- flashcards ----
@@ -343,7 +340,7 @@ class StudyWindow(tk.Toplevel):
         overhoor = tk.LabelFrame(self.tab_kaarten, text="Overhoren",
                                  font=("Segoe UI", 9, "bold"), bg="white")
         overhoor.pack(fill=tk.X, padx=12, pady=6)
-        self.quiz_vraag = tk.Label(overhoor, text="Klik op 'Start overhoren'.",
+        self.quiz_vraag = tk.Label(overhoor, text="Klik op 'Start / volgende'.",
                                    font=("Segoe UI", 10, "bold"), bg="white",
                                    wraplength=650, justify="left")
         self.quiz_vraag.pack(anchor="w", padx=10, pady=(8, 2))
