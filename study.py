@@ -5,6 +5,7 @@ Leer je schoolstof met LLM Hub:
 - Flashcards: maken en overhoren (wist-ik / nog-niet score)
 - AI-hulp: vraag uitleg aan het geladen model
 - Mindmap: open MindmapWindow (mindmap.py) per vak
+- Database-mindmap: live weergave van de tabellen (dbgraph.py)
 
 De tabellen (study_notes, study_cards, study_nodes) worden hier
 gemaakt; de rest van de database (models, kv, notes, vectors) blijft
@@ -146,7 +147,7 @@ def save_nodes(subject: str, nodes):
 def parse_outline(text: str):
     """Zet een inspringende (bullet-)lijst om naar een boom: [[naam, kinderen]]
 
-    Werkt met 2+ spaties, tabs en bullets (-, *, ·, •) - kleine modellen
+    Werkt met 2+ spaties, tabs en bullets (-, *, •) - kleine modellen
     leveren vaak rommelige markdown, daarom tolerant parsen.
     """
     wortel = []
@@ -157,7 +158,7 @@ def parse_outline(text: str):
         inspring = len(regel) - len(regel.lstrip(" \t"))
         diepte = inspring // 2 + (1 if inspring % 2 else 0)
         naam = regel.strip()
-        naam = re.sub(r"^[-*•·\u2022]+\s*", "", naam)
+        naam = re.sub(r"^[-*•\u2022]+\s*", "", naam)
         naam = re.sub(r"^\d+[.)]\s*", "", naam)
         naam = naam.strip("`# ")
         if not naam:
@@ -262,6 +263,11 @@ class StudyWindow(tk.Toplevel):
         self.vak_combo.current(0)
         self.vak_combo.pack(side=tk.LEFT, padx=(6, 4))
         self.vak_combo.bind("<<ComboboxSelected>>", lambda e: self.refresh_all())
+        tk.Button(top, text="Database-mindmap", bd=0, cursor="hand2",
+                  font=("Segoe UI", 9), bg="#f0edfa",
+                  activebackground="#e2dcf5", fg="#23202b",
+                  padx=10, pady=4,
+                  command=self.open_dbgraph).pack(side=tk.RIGHT, padx=(6, 0))
         tk.Button(top, text="Mindmap openen", bd=0, cursor="hand2",
                   font=("Segoe UI", 9, "bold"), fg="white", bg="#6d4aff",
                   activebackground="#5a3de6", activeforeground="white",
@@ -487,6 +493,10 @@ class StudyWindow(tk.Toplevel):
     def open_mindmap(self):
         from mindmap import MindmapWindow
         MindmapWindow(self, self._vak(), self.model_name)
+
+    def open_dbgraph(self):
+        from dbgraph import open_dbgraph
+        open_dbgraph(self)
 
     def refresh_all(self):
         self._note_ids = []
