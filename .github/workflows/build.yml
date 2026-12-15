@@ -1,16 +1,26 @@
-name: Build Windows exe en installer
+name: Build en publiceer (Windows, macOS, Linux)
 
 on:
   push:
     branches: [main]
+    # Alleen documentatie/afspraken gewijzigd? Dan geen nieuwe release.
+    paths-ignore:
+      - "**.md"
+      - "tests/**"
   workflow_dispatch:
+
+# Een nieuwere push annuleert een nog lopende build van dezelfde branch:
+# de nieuwste code bevat toch al alles, en zo staan er geen builds in de rij.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
 
 jobs:
   check:
-    # Snelle controle (seconden) voordat de dure build van 20-40 min start:
+    # Snelle controle (seconden) voordat de dure builds starten:
     # een syntaxfout of kapotte import stopt hier de release.
     runs-on: ubuntu-latest
     steps:
@@ -23,7 +33,37 @@ jobs:
 
   build:
     needs: check
-    runs-on: windows-latest
+    strategy:
+      # Een mislukte build op het ene systeem blokkeert de andere niet.
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            asset: LLMHub.exe
+            # AVX zonder AVX2: werkt op elke CPU sinds 2011
+            cmake_args: >-
+              -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF
+              -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF
+            pyi_flags: --onefile --windowed
+          - name: linux
+            os: ubuntu-latest
+            asset: LLMHub-linux-x64
+            cmake_args: >-
+              -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF
+              -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF
+            pyi_flags: --onefile
+          - name: macos
+            os: macos-latest   # Apple Silicon (arm64), Metal staat standaard aan
+            asset: LLMHub-macos-arm64
+            cmake_args: ""
+            pyi_flags: --onefile
+    name: build-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    env:
+      FORCE_CMAKE: "1"
+      CMAKE_ARGS: ${{ matrix.cmake_args }}
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,48 +72,109 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
 
-      - name: Install NSIS (voor de installer)
-        shell: pwsh
-        run: |
-          choco install nsis -y
-          Add-Content $env:GITHUB_PATH "C:\Program Files (x86)\NSIS"
+      - name: Tkinter voor Linux
+        if: matrix.name == 'linux'
+        run: sudo apt-get install -y --no-install-recommends tk-dev
 
       - name: Compute version
         id: ver
         shell: bash
-        run: echo "VERSION=$(python -c 'import version; print(version.APP_VERSION)')" >> $GITHUB_OUTPUT
+        run: echo "VERSION=$(python -c 'import version; print(version.APP_VERSION)')" >> "$GITHUB_OUTPUT"
 
-      - name: Install PyInstaller
-        run: pip install pyinstaller
+      # DE grote tijdwinst: de llama-cpp-python engine (20-40 min compileren)
+      # wordt eenmalig gebouwd en daarna uit de cache gehaald (~1 min).
+      # Nieuwe engine nodig? Verhoog "v1" in de sleutel of wijzig requirements.txt.
+      - name: Cache engine-wheel
+        id: wheelcache
+        uses: actions/cache@v4
+        with:
+          path: wheelhouse
+          key: llama-wheel-${{ matrix.name }}-${{ hashFiles('requirements.txt') }}-${{ matrix.cmake_args }}-v1
 
-      - name: Compile engine AVX zonder AVX2 (werkt op elke CPU sinds 2011)
-        shell: cmd
+      - name: Compileer engine (alleen bij lege cache)
+        if: steps.wheelcache.outputs.cache-hit != 'true'
+        shell: bash
         run: |
-          set FORCE_CMAKE=1
-          set CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF
-          pip install llama-cpp-python --no-binary llama-cpp-python --no-cache-dir
+          pip wheel -r requirements.txt --no-binary llama-cpp-python \
+            --no-deps --no-cache-dir -w wheelhouse
 
-      - name: Build LLMHub.exe (de enige exe - werkt op elke moderne CPU)
-        run: pyinstaller --onefile --windowed --collect-all llama_cpp --hidden-import llama_cpp --name LLMHub gui.py
-
-      - name: Build installer (NSIS)
-        shell: cmd
+      - name: Installeer engine en PyInstaller
+        shell: bash
         run: |
-          "C:\Program Files (x86)\NSIS\makensis.exe" installer.nsi
+          pip install --find-links wheelhouse -r requirements.txt pyinstaller
 
-      - name: Publish release with exe + installer
+      - name: Build ${{ matrix.asset }}
+        shell: bash
+        run: |
+          pyinstaller ${{ matrix.pyi_flags }} --collect-all llama_cpp \
+            --hidden-import llama_cpp --name LLMHub gui.py
+          mkdir -p release
+          if [ "${{ matrix.name }}" = "windows" ]; then
+            cp dist/LLMHub.exe "release/${{ matrix.asset }}"
+          else
+            cp dist/LLMHub "release/${{ matrix.asset }}"
+            chmod +x "release/${{ matrix.asset }}"
+          fi
+
+      # NSIS staat op de Windows-runner; alleen installeren als hij ontbreekt.
+      - name: Build installer (alleen Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) {
+            choco install nsis -y --no-progress
+          }
+          & $nsis "/DVERSION=${{ steps.ver.outputs.VERSION }}" installer.nsi
+          Copy-Item dist\LLMHub-Setup.exe release\LLMHub-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    # Eén release met alles wat gelukt is; ook als één systeem faalde.
+    needs: [check, build]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compute version
+        id: ver
+        run: echo "VERSION=$(python -c 'import version; print(version.APP_VERSION)')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Overzicht
+        run: ls -la release
+
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
-          name: LLM Hub v${{ steps.ver.outputs.VERSION }} (Windows)
+          name: LLM Hub v${{ steps.ver.outputs.VERSION }}
           body: |
-            Nieuwste versie - Windows .exe met chatvenster, presets, GitHub-connectors en auto-update.
+            Nieuwste versie voor Windows, macOS en Linux.
 
-            **LLMHub-Setup.exe** = installer (Program Files + bureaublad-snelkoppeling + uninstaller).
-            **LLMHub.exe** = losse app zonder installeren.
+            | Systeem | Bestand |
+            |---|---|
+            | Windows | **LLMHub-Setup.exe** (installer) of **LLMHub.exe** (losse app) |
+            | macOS (Apple Silicon) | **LLMHub-macos-arm64** |
+            | Linux (x86_64) | **LLMHub-linux-x64** |
 
-            Eén engine voor elke CPU: gebouwd met AVX, zonder AVX2 - werkt op elke processor sinds 2011.
-          files: |
-            dist/LLMHub.exe
-            dist/LLMHub-Setup.exe
+            macOS/Linux: `chmod +x <bestand>` en start het bestand.
+            Alle systemen hebben auto-update; op Windows en Linux draait de
+            engine op elke CPU sinds 2011 (AVX, zonder AVX2).
+          files: release/*

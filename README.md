@@ -46,3 +46,22 @@ draaien; bewust "alles mag", maar alles blijft lokaal.
 
 Volledige toegang betekent dat het model data kan verwijderen of
 overschrijven. Maak regelmatig een kopie van `memory.db`.
+
+## Systemen
+
+| Systeem | Download (Releases) | Starten |
+|---|---|---|
+| Windows | `LLMHub-Setup.exe` of `LLMHub.exe` | dubbelklikken |
+| macOS (Apple Silicon) | `LLMHub-macos-arm64` | `chmod +x LLMHub-macos-arm64 && ./LLMHub-macos-arm64` |
+| Linux (x86_64) | `LLMHub-linux-x64` | `chmod +x LLMHub-linux-x64 && ./LLMHub-linux-x64` |
+
+Andere systemen (bijv. Intel-Mac, ARM-Linux): draai vanuit de broncode met
+`pip install -r requirements.txt` en `python gui.py`.
+
+## Snelle builds
+
+GitHub Actions bouwt alle systemen parallel. De llama.cpp-engine (het
+langzame deel) wordt na de eerste keer uit de cache gehaald, een
+mislukte build op één systeem blokkeert de rest niet, en een nieuwere
+push annuleert een nog lopende build. Een snelle smoke-test
+(`python -m unittest discover -s tests`) stopt kapotte code vóór de build.

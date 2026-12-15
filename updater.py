@@ -1,4 +1,9 @@
-"""Auto-update voor LLM Hub - nieuwste versie - Windows .exe.
+"""Auto-update voor LLM Hub - nieuwste versie - Windows, macOS en Linux.
+
+Per besturingssysteem wordt de bijpassende release-asset gekozen:
+  Windows  LLMHub.exe (+ LLMHub-Setup.exe als plan B)
+  macOS    LLMHub-macos-arm64
+  Linux    LLMHub-linux-x64
 
 Anti-bot bestendige update-check, met installatie die óók in Program
 Files werkt:
@@ -22,7 +27,9 @@ het buildnummer mee.
 
 import json
 import os
+import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -45,6 +52,28 @@ WEB_HEADERS = {
     "User-Agent": BROWSER_HEADERS["User-Agent"],
     "Accept": "text/html,application/xhtml+xml",
 }
+
+IS_WINDOWS = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
+
+
+def asset_name():
+    """Naam van de release-asset voor dit systeem, of None zonder build."""
+    machine = platform.machine().lower()
+    if IS_WINDOWS:
+        return "LLMHub.exe"
+    if IS_MAC:
+        return "LLMHub-macos-arm64" if machine in ("arm64", "aarch64") else None
+    if sys.platform.startswith("linux"):
+        return "LLMHub-linux-x64" if machine in ("x86_64", "amd64") else None
+    return None
+
+
+def _new_name() -> str:
+    """Tijdelijke naam voor de gedownloade update."""
+    if IS_WINDOWS:
+        return "LLMHub.new.exe"
+    return (asset_name() or "LLMHub") + ".new"
 
 
 def _parse(tag: str):
@@ -79,7 +108,7 @@ def _latest_via_webpage() -> str:
     """Fallback: pak de tag uit de redirect van de releases/latest-pagina."""
     with _open(f"https://github.com/{REPO}/releases/latest", WEB_HEADERS) as resp:
         final_url = resp.geturl()
-    m = re.search(r"/releases/tag/(v?[0-9.]+(?:-b\\d+)?)$", final_url)
+    m = re.search(r"/releases/tag/(v?[0-9.]+(?:-b\d+)?)$", final_url)
     return m.group(1) if m else ""
 
 
@@ -116,12 +145,21 @@ def _app_dir() -> Path:
 def _download_to(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": BROWSER_HEADERS["User-Agent"]}
-    with _open(url, headers, timeout=120) as resp, open(dest, "wb") as out:
-        while True:
-            chunk = resp.read(CHUNK)
-            if not chunk:
-                break
-            out.write(chunk)
+    part = dest.with_name(dest.name + ".part")
+    try:
+        with _open(url, headers, timeout=120) as resp, open(part, "wb") as out:
+            while True:
+                chunk = resp.read(CHUNK)
+                if not chunk:
+                    break
+                out.write(chunk)
+        os.replace(part, dest)
+    except BaseException:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _setup_url_for_tag(tag: str) -> str:
@@ -143,11 +181,54 @@ def _run_setup_installer(setup_path: Path) -> None:
 
 
 def _install_update(dest_new: Path) -> str:
-    """Vervang de draaiende exe door de nieuw gedownloade."""
+    """Vervang de draaiende app door de nieuw gedownloade."""
     if not getattr(sys, "frozen", False):
         return (f"Nieuwe versie gedownload als {dest_new}. Start de app "
                 "opnieuw (dev-modus: hernoem handmatig).")
     cur = Path(sys.executable)
+    if not IS_WINDOWS:
+        return _install_update_posix(dest_new, cur)
+    return _install_update_windows(dest_new, cur)
+
+
+def _install_update_posix(dest_new: Path, cur: Path) -> str:
+    """macOS/Linux: een draaiend binary mag via rename vervangen worden."""
+    if dest_new == cur:
+        return "Nieuwe versie is al op zijn plek. Start LLM Hub opnieuw."
+    tmp = cur.with_name(cur.name + ".tmp")
+    old = cur.with_name(cur.name + ".old")
+    try:
+        # Eerst naast het doel kopieren (zelfde bestandssysteem), dan met
+        # een atomaire rename op zijn plek zetten: schrijven in een
+        # draaiend binary zou "Text file busy" geven, een rename niet.
+        shutil.copy2(dest_new, tmp)
+        os.chmod(tmp, 0o755)
+        if old.exists():
+            old.unlink()
+        shutil.copy2(cur, old)  # backup van de huidige versie
+        os.replace(tmp, cur)
+        try:
+            dest_new.unlink()
+        except OSError:
+            pass
+    except PermissionError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return (f"Nieuwe versie staat klaar op {dest_new}, maar {cur.parent} "
+                f"is niet beschrijfbaar. Verplaats hem handmatig: "
+                f"sudo mv '{dest_new}' '{cur}' && sudo chmod +x '{cur}'")
+    except Exception as exc:
+        return (f"Update gedownload ({dest_new}), maar automatisch vervangen "
+                f"lukte niet ({exc}). Vervang '{cur}' handmatig door dat "
+                "bestand.")
+    return ("Nieuwe versie is klaargezet! Start LLM Hub opnieuw - hij draait "
+            "dan in de nieuwste versie.")
+
+
+def _install_update_windows(dest_new: Path, cur: Path) -> str:
+    """Windows: de draaiende exe hernoemen, dan de nieuwe op zijn plek."""
     if cur.name.lower() != "llmhub.exe" or not dest_new.exists():
         return (f"Nieuwe versie gedownload als {dest_new} - verplaats hem "
                 "handmatig naar de map van LLMHub.exe.")
@@ -205,17 +286,24 @@ def check_and_download() -> str:
         newer = False
     if not newer:
         return f"Je hebt de nieuwste versie ({version.APP_VERSION})."
+    doel = asset_name()
+    if doel is None:
+        return (f"Voor dit systeem ({sys.platform}, {platform.machine()}) is "
+                "nog geen kant-en-klare build. Draai vanuit de broncode "
+                "(python gui.py) en haal updates via git pull / "
+                f"https://github.com/{REPO}")
     url = None
     for asset in assets:
         naam = str(asset.get("name", "")).lower()
-        # Voorkeur: de losse app-exe (niet de installer zelf).
-        if naam == "llmhub.exe":
+        # Voorkeur: de losse app van dit systeem (niet de installer zelf).
+        if naam == doel.lower():
             url = asset["browser_download_url"]
             break
-        if naam.endswith(".exe") and url is None:
+        if (IS_WINDOWS and naam.endswith(".exe") and "setup" not in naam
+                and url is None):
             url = asset["browser_download_url"]
     if url is None:
-        url = f"https://github.com/{REPO}/releases/download/{tag}/LLMHub.exe"
+        url = f"https://github.com/{REPO}/releases/download/{tag}/{doel}"
     return download_asset(url, tag)
 
 
@@ -223,8 +311,8 @@ def download_asset(url: str, tag: str = "") -> str:
     """Download de nieuwe .exe en zet hem klaar/automatisch op zijn plek."""
     # In Program Files mag een gewone gebruiker niet schrijven; val terug
     # op de eigen map zodat de update tenminste binnenkomt.
-    kandidaten = [_app_dir() / "LLMHub.new.exe",
-                  Path.home() / ".llm_hub" / "LLMHub.new.exe"]
+    kandidaten = [_app_dir() / _new_name(),
+                  Path.home() / ".llm_hub" / _new_name()]
     last_exc = None
     for dest in kandidaten:
         try:

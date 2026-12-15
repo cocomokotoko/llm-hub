@@ -6,6 +6,10 @@
 ; De exe bevat de universele engine (AVX, zonder AVX2): werkt op
 ; elke CPU sinds 2011, dus er is geen aparte Compat-versie meer.
 
+!ifndef VERSION
+  !define VERSION "0"
+!endif
+
 Name "LLM Hub"
 OutFile "dist\LLMHub-Setup.exe"
 InstallDir "$PROGRAMFILES64\LLMHub"
@@ -24,7 +28,7 @@ Section "Installeren"
   ; Verwijderen + schone registratie in Windows
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "DisplayName" "LLM Hub"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "DisplayVersion" "1.8.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\LLMHub" "Publisher" "cocomokotoko"
 SectionEnd

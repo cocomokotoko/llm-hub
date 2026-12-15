@@ -13,6 +13,8 @@ Explorer zodat je er zelf bestanden in kunt slepen.
 
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import db
@@ -20,10 +22,19 @@ import db
 MODELS_DIR = Path.home() / ".llm_hub" / "models"
 
 def open_models_dir() -> str:
-    """Open de modellenmap in Explorer (maak hem eerst aan indien nodig)."""
+    """Open de modellenmap in de bestandsbeheerder (Windows/macOS/Linux)."""
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    os.startfile(str(MODELS_DIR))
-    return str(MODELS_DIR)
+    pad = str(MODELS_DIR)
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(pad)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", pad])
+        else:
+            subprocess.Popen(["xdg-open", pad])
+    except OSError:
+        pass  # geen bestandsbeheerder beschikbaar; het pad wordt teruggegeven
+    return pad
 
 
 def scan_models_dir() -> list:
