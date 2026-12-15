@@ -129,7 +129,7 @@ def _setup_url_for_tag(tag: str) -> str:
 
 
 def _last_tag() -> str:
-    """Tag van de nieuwste release (voor de installer-download).""
+    """Tag van de nieuwste release (voor de installer-download)."""
     tag, _ = latest_release()
     return tag
 

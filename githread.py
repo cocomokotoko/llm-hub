@@ -28,5 +28,11 @@ class GuiQueue:
                 return
             try:
                 fn(*args)
-            except Exception:
-                pass  # een GUI-fout mag de poll-loop niet breken
+            except Exception as exc:
+                # Een GUI-fout mag de poll-loop niet breken, maar mag ook
+                # niet spoorloos verdwijnen: naar het foutenlogboek.
+                try:
+                    import errorlog
+                    errorlog.log_error("GuiQueue.poll", exc)
+                except Exception:
+                    pass
