@@ -76,7 +76,9 @@ jobs:
 
       - name: Tkinter voor Linux
         if: matrix.name == 'linux'
-        run: sudo apt-get install -y --no-install-recommends tk-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tk-dev
 
       - name: Compute version
         id: ver
