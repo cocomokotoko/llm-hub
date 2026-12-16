@@ -60,6 +60,11 @@ jobs:
             pyi_flags: --onefile
     name: build-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # macOS-runners zijn bij GitHub soms uren niet beschikbaar. Dat mag de
+    # run niet rood maken: Windows en Linux blijven verplicht, macOS komt
+    # mee zodra er wel een runner is.
+    continue-on-error: ${{ matrix.name == 'macos' }}
+    timeout-minutes: 60
     env:
       FORCE_CMAKE: "1"
       CMAKE_ARGS: ${{ matrix.cmake_args }}
