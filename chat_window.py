@@ -12,16 +12,14 @@ import os
 import sys
 import threading
 import tkinter as tk
-from tkinter import scrolledtext
+from tkinter import filedialog, messagebox, ttk
 
 import agent
 import db
 import errorlog
 import githread
 import preset
-
-PURPLE = "#6d4aff"
-TEXT_MUTED = "#6b6b7b"
+import theme
 
 # NTSTATUS-code die Windows geeft bij een illegale CPU-instructie
 WINERROR_ILLEGAL_INSTRUCTION = -1073741795
@@ -88,8 +86,11 @@ class ChatWindow(tk.Toplevel):
     def __init__(self, master, model_name: str):
         super().__init__(master)
         self.title(f"Chat - {model_name}")
-        self.geometry("640x540")
+        self.geometry(f"{theme.px(760)}x{theme.px(600)}")
+        self.minsize(theme.px(480), theme.px(360))
+        theme.window(self)
         self.model_name = model_name
+        self._last_find = ""
         self.history = [{"role": "system", "content": agent.SYSTEM_PROMPT}]
         self.llm = None
         self.busy = False
@@ -97,35 +98,124 @@ class ChatWindow(tk.Toplevel):
         self.gui_q = githread.GuiQueue()
         self._build()
         self._poll_queue()
-        self.after(50, self._load_model)
+        theme.after(self, 50, self._load_model)
 
     def _poll_queue(self):
         self.gui_q.poll()
-        self.after(200, self._poll_queue)
+        theme.after(self, 200, self._poll_queue)
 
     def _build(self):
-        self.chat = scrolledtext.ScrolledText(self, bd=0, highlightthickness=0,
-                                              font=("Segoe UI", 10), state=tk.DISABLED,
-                                              bg="#fafafd")
-        self.chat.pack(fill=tk.BOTH, expand=True, padx=10, pady=(10, 6))
+        self._build_menu()
 
-        bottom = tk.Frame(self, bg="white")
-        bottom.pack(fill=tk.X, padx=10, pady=(0, 4))
-        self.entry = tk.Entry(bottom, font=("Segoe UI", 10), state=tk.DISABLED)
-        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=6)
+        onder = ttk.Frame(self, padding=(theme.px(10), theme.px(6)))
+        onder.pack(fill=tk.X, side=tk.BOTTOM)
+        self.entry = ttk.Entry(onder, state=tk.DISABLED)
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.entry.bind("<Return>", lambda e: self.send())
-        self.send_btn = tk.Button(bottom, text="Verstuur", bd=0, cursor="hand2",
-                                  font=("Segoe UI", 10, "bold"), fg="white",
-                                  bg=PURPLE, activebackground="#5a3de6",
-                                  activeforeground="white", padx=14,
-                                  state=tk.DISABLED, command=self.send)
+        self.send_btn = ttk.Button(onder, text="Verstuur", style="Accent.TButton",
+                                   state=tk.DISABLED, command=self.send)
         self.send_btn.pack(side=tk.LEFT, padx=(8, 0))
-        diag = tk.Button(self, text="Diagnose-log tonen", bd=0, cursor="hand2",
-                         font=("Segoe UI", 8), fg=TEXT_MUTED, bg="#fafafd",
-                         command=self.show_diag)
-        diag.pack(anchor="e", padx=10, pady=(0, 4))
+
+        frame, self.chat = theme.scrolled_text(self)
+        frame.pack(fill=tk.BOTH, expand=True, padx=theme.px(10),
+                   pady=(theme.px(10), 0))
+        self.chat.configure(state=tk.DISABLED)
+        theme.watch(self.chat, self._style_chat)
         self._append("Assistant", "Model wordt geladen... dit kan 10-60 seconden "
                      "duren (afhankelijk van je pc).")
+
+    def _build_menu(self):
+        bar = tk.Menu(self)
+        self.config(menu=bar)
+        theme.watch(bar, lambda: theme.style_menu(bar))
+
+        m = tk.Menu(bar, tearoff=False)
+        theme.watch(m, lambda: theme.style_menu(m))
+        bar.add_cascade(label="Bestand", menu=m)
+        theme.menu_item(m, "Gesprek opslaan als tekst...", self.save_chat, "S")
+        m.add_separator()
+        theme.menu_item(m, "Sluiten", self.destroy, "W")
+
+        m = tk.Menu(bar, tearoff=False)
+        theme.watch(m, lambda: theme.style_menu(m))
+        bar.add_cascade(label="Bewerken", menu=m)
+        theme.menu_item(m, "Zoeken in gesprek...", self.find_in_chat, "F")
+        theme.menu_item(m, "Volgende treffer", self.find_next, shown="F3")
+        theme.menu_item(m, "Alles kopiëren", self.copy_chat, shown=None)
+
+        theme.view_menu(bar)
+
+        m = tk.Menu(bar, tearoff=False)
+        theme.watch(m, lambda: theme.style_menu(m))
+        bar.add_cascade(label="Help", menu=m)
+        theme.menu_item(m, "Diagnose-log tonen", self.show_diag)
+
+        theme.bind_accel(self, "s", self.save_chat)
+        theme.bind_accel(self, "w", self.destroy)
+        theme.bind_accel(self, "f", self.find_in_chat)
+        theme.bind_key(self, "<F3>", self.find_next)
+        theme.bind_view_keys(self)
+
+    def _style_chat(self):
+        p = theme.palette()
+        self.chat.tag_config("Jij", foreground=p["text"], font="llm.bold")
+        self.chat.tag_config("Assistant", foreground=p["accent"], font="llm.bold")
+        self.chat.tag_config("treffer", background=p["match"],
+                             foreground=p["text"])
+        self.chat.tag_raise("sel")
+
+    # ---- opslaan, kopiëren, zoeken ----
+
+    def save_chat(self):
+        pad = filedialog.asksaveasfilename(
+            parent=self, title="Gesprek opslaan", defaultextension=".txt",
+            initialfile=f"gesprek-{self.model_name}.txt",
+            filetypes=[("Tekstbestand", "*.txt"), ("Alle bestanden", "*.*")])
+        if not pad:
+            return
+        try:
+            with open(pad, "w", encoding="utf-8", newline="\n") as f:
+                f.write(self.chat.get("1.0", tk.END).rstrip() + "\n")
+        except OSError as exc:
+            messagebox.showerror("Opslaan mislukt", str(exc), parent=self)
+
+    def copy_chat(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.chat.get("1.0", tk.END).rstrip())
+
+    def find_in_chat(self):
+        tekst = theme.ask_string(self, "Zoeken in gesprek", "Zoek naar:",
+                                 initial=self._last_find)
+        if not tekst:
+            return
+        self._last_find = tekst
+        self.chat.tag_remove("treffer", "1.0", tk.END)
+        start = "1.0"
+        aantal = 0
+        while True:
+            pos = self.chat.search(tekst, start, stopindex=tk.END, nocase=True)
+            if not pos:
+                break
+            eind = f"{pos}+{len(tekst)}c"
+            self.chat.tag_add("treffer", pos, eind)
+            aantal += 1
+            start = eind
+        if aantal:
+            self.chat.mark_set(tk.INSERT, "1.0")
+            self.find_next()
+        else:
+            messagebox.showinfo("Zoeken", f"'{tekst}' niet gevonden.", parent=self)
+
+    def find_next(self):
+        if not self._last_find:
+            return
+        vanaf = self.chat.index(tk.INSERT)
+        pos = self.chat.search(self._last_find, f"{vanaf}+1c", stopindex=tk.END,
+                               nocase=True) or self.chat.search(
+            self._last_find, "1.0", stopindex=tk.END, nocase=True)
+        if pos:
+            self.chat.mark_set(tk.INSERT, pos)
+            self.chat.see(pos)
 
     def _heartbeat(self):
         """Waarschuwt elke 45 s zolang het laden nog niet klaar is."""
@@ -133,27 +223,32 @@ class ChatWindow(tk.Toplevel):
             self._append("Assistant", "Laden duurt langer dan verwacht... "
                          "bekijk 'Diagnose-log tonen' voor de huidige stap. "
                          "Sturen kan pas als het model geladen is.")
-            self.after(45000, self._heartbeat)
+            theme.after(self, 45000, self._heartbeat)
 
     def show_diag(self):
         text = errorlog.read_tail()
         win = tk.Toplevel(self)
         win.title("Diagnose-log")
-        win.geometry("700x420")
-        box = scrolledtext.ScrolledText(win, font=("Consolas", 9))
-        box.pack(fill=tk.BOTH, expand=True)
+        win.geometry(f"{theme.px(760)}x{theme.px(440)}")
+        theme.window(win)
+        knoppen = ttk.Frame(win, padding=theme.px(8))
+        knoppen.pack(fill=tk.X, side=tk.BOTTOM)
+        frame, box = theme.scrolled_text(win, font="llm.mono")
+        frame.pack(fill=tk.BOTH, expand=True, padx=theme.px(8), pady=(theme.px(8), 0))
         box.insert(tk.END, text)
-        kopieer = tk.Button(win, text="Kopieer alles",
-                            command=lambda: (win.clipboard_clear(),
-                                             win.clipboard_append(box.get("1.0", tk.END))))
-        kopieer.pack(pady=6)
+        box.configure(state=tk.DISABLED)
+
+        def kopieer():
+            win.clipboard_clear()
+            win.clipboard_append(text)
+        ttk.Button(knoppen, text="Kopieer alles", command=kopieer).pack(side=tk.LEFT)
+        ttk.Button(knoppen, text="Sluiten", command=win.destroy).pack(side=tk.RIGHT)
+        win.bind("<Escape>", lambda e: win.destroy())
 
     def _append(self, who: str, text: str):
         self.chat.config(state=tk.NORMAL)
         self.chat.insert(tk.END, f"{who}: ", (who,))
         self.chat.insert(tk.END, text + "\n\n")
-        self.chat.tag_config(who, foreground=PURPLE,
-                             font=("Segoe UI", 10, "bold"))
         self.chat.config(state=tk.DISABLED)
         self.chat.see(tk.END)
 
@@ -252,7 +347,7 @@ class ChatWindow(tk.Toplevel):
             # deze thread; via de GuiQueue komt dit in de hoofdthread.
             self.gui_q.put(done, msg)
 
-        self.after(45000, self._heartbeat)
+        theme.after(self, 45000, self._heartbeat)
         threading.Thread(target=runner, daemon=True).start()
 
     def send(self):

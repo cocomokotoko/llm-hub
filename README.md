@@ -36,6 +36,27 @@ python main.py update               # auto-update check
 python main.py key create/list/revoke
 ```
 
+## Uiterlijk en bediening
+
+Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),
+lettergrootte instelbaar, en menubalk, werkbalk en sneltoetsen in elk venster
+(**F1** toont de lijst). De belangrijkste:
+
+| Toets | Actie |
+|---|---|
+| Ctrl+O / F5 | model toevoegen / map opnieuw scannen |
+| Ctrl+F | zoeken (modellen, notities, flashcards, mindmap, tabellen) |
+| Ctrl+Shift+D | donkere modus |
+| Ctrl++ / Ctrl+- / Ctrl+0 | lettergrootte (in een mindmap: zoomen) |
+| Tab / Insert / Enter / Delete | mindmap: kind, zusje, hernoemen, verwijderen |
+| Ctrl+Z / Ctrl+Y | mindmap: ongedaan maken / opnieuw |
+| Ctrl+muiswiel | mindmap en database-mindmap: zoomen |
+
+Op macOS vervangt Cmd de Ctrl-toets. Mindmaps zijn te exporteren als SVG of
+tekstlijst (en een tekstlijst is weer te importeren), notities als `.txt`,
+flashcards als `.csv`. Notities, flashcards en mindmaps werken zonder
+geladen model; alleen de AI-onderdelen hebben er een nodig.
+
 ## Database
 
 Eén SQLite-bestand: `~/.llm_hub/memory.db` (tabellen: models, kv, notes,
