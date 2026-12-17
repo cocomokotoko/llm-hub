@@ -5,6 +5,23 @@ een modern startscherm (paarse header, preset-knoppen, chatvenster, statusbalk),
 auto-update en een gecombineerde geheugendatabase (SQLite + vectoren)
 waarin het model **volledige lees- en schrijfrechten** heeft.
 
+## Regels voor AI-assistenten en ontwikkelaars
+
+Dit zijn de vaste afspraken van de eigenaar (cocomokotoko) voor iedereen die in
+deze repo werkt, mens of AI, met welk hulpmiddel dan ook. Ze gelden voor elke
+versie van LLM Hub en zijn bedoeld om niet te breken. Ze beschrijven wat je
+**zonder te vragen** niet doet; met uitdrukkelijke toestemming van de eigenaar
+mag een uitzondering, voor die ene situatie.
+
+1. **Publiceer en commit altijd.** Elke wijziging wordt gecommit en naar GitHub (`main`) gepusht.
+2. **Pas de UI nooit aan zonder toestemming.** Geen wijzigingen aan uiterlijk, indeling, kleuren, knoppen of teksten in `gui.py`, `chat_window.py`, `study.py`, `mindmap.py` en `dbgraph.py` zonder dat de eigenaar daar eerst expliciet ja op zegt. Bugfixes die het uiterlijk niet veranderen mogen wel.
+3. **Maak altijd voor meerdere besturingssystemen.** Nieuwe code moet op Windows, macOS en Linux werken: gebruik `pathlib`, geen vaste `C:\`-paden, geen Windows-only aanroepen zonder alternatief voor de andere systemen.
+4. **Haal nooit iets weg zonder toestemming.** Geen functies, knoppen, menu-items, tabellen of kolommen, bestanden, modules, instellingen, sneltoetsen of teksten verwijderen, vervangen of verplaatsen zonder dat de eigenaar daar eerst expliciet ja op zegt. Ook niet als onderdeel van een herschrijving, opschoning of nieuwe UI. Wil iets weg of anders, dan eerst vragen en benoemen wat er verdwijnt.
+5. **Maak nooit versie 2.0.** Het versienummer in `version.py` blijft op 1.x. Versie 2.0 komt pas als de eigenaar zegt dat alles perfect is; ook niet "omdat het een grote update is".
+
+Technisch: smoke-tests draaien met `python -m unittest discover -s tests` (de CI
+doet dat vóór de build) en de versie staat in `version.py`.
+
 ## Windows .exe
 
 Elke push bouwt GitHub Actions automatisch `LLMHub.exe` en publiceert die

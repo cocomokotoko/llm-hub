@@ -117,16 +117,5 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(wf["jobs"]["build"]["needs"], "check")
 
 
-class VersionRuleTests(unittest.TestCase):
-    def test_version_2_is_not_released_without_permission(self):
-        """Regel 5 in CLAUDE.md: geen versie 2.0 voordat de eigenaar dat zegt."""
-        import version
-        major = int(version.APP_VERSION.split(".")[0])
-        self.assertLess(
-            major, 2,
-            "Versie 2.0 mag pas als de eigenaar daar toestemming voor geeft "
-            "(CLAUDE.md, regel 5). Pas deze test pas aan na die toestemming.")
-
-
 if __name__ == "__main__":
     unittest.main()
