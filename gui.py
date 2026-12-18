@@ -81,8 +81,8 @@ class LLMHubApp(tk.Tk):
         super().__init__()
         theme.setup(self)
         self.title("LLM Hub")
-        self.geometry(f"{theme.px(1000)}x{theme.px(700)}")
-        self.minsize(theme.px(800), theme.px(560))
+        self.geometry(f"{theme.px(1120)}x{theme.px(780)}")
+        self.minsize(theme.px(900), theme.px(620))
         self._busy = False
         self._models = []            # [(naam, bytes)] ongefilterd
         self._iid_name = {}          # treeview-iid -> modelnaam
@@ -153,18 +153,16 @@ class LLMHubApp(tk.Tk):
 
     def _build(self):
         # Werkbalk
-        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(8), theme.px(5)))
+        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(12), theme.px(9)))
         bar.pack(fill=tk.X)
-        for tekst, cmd in (("Chatten", self.open_chat),
-                           ("Studie", self.open_study)):
-            ttk.Button(bar, text=tekst, style="Bar.TButton",
-                       command=cmd).pack(side=tk.LEFT, padx=(0, 2))
+        for tekst, icon, cmd in (("Chatten", "chat", self.open_chat),
+                                 ("Studie", "study", self.open_study)):
+            theme.icon_button(bar, tekst, icon, cmd).pack(side=tk.LEFT, padx=(0, 4))
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y,
-                                                    padx=8, pady=2)
-        for tekst, cmd in (("Model toevoegen...", self.add_own_model),
-                           ("Opnieuw scannen", self.rescan)):
-            ttk.Button(bar, text=tekst, style="Bar.TButton",
-                       command=cmd).pack(side=tk.LEFT, padx=(0, 2))
+                                                    padx=10, pady=2)
+        for tekst, icon, cmd in (("Model toevoegen...", "plus", self.add_own_model),
+                                 ("Opnieuw scannen", "refresh", self.rescan)):
+            theme.icon_button(bar, tekst, icon, cmd).pack(side=tk.LEFT, padx=(0, 4))
         self.filter_entry = ttk.Entry(bar, textvariable=self.filter_var, width=24)
         self.filter_entry.pack(side=tk.RIGHT)
         ttk.Label(bar, text="Zoeken:", style="Bar.TLabel").pack(
@@ -172,7 +170,7 @@ class LLMHubApp(tk.Tk):
         ttk.Separator(self, orient=tk.HORIZONTAL).pack(fill=tk.X)
 
         # Statusbalk (eerst packen zodat hij onderaan blijft)
-        sb = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(10), theme.px(3)))
+        sb = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(14), theme.px(6)))
         sb.pack(fill=tk.X, side=tk.BOTTOM)
         self.status = ttk.Label(sb, text="Klaar.", style="Bar.TLabel", anchor="w")
         self.status.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -187,13 +185,13 @@ class LLMHubApp(tk.Tk):
         ttk.Separator(self, orient=tk.HORIZONTAL).pack(fill=tk.X, side=tk.BOTTOM)
 
         # Hoofdgebied: lijst links, zijpaneel rechts
-        body = ttk.Frame(self, padding=theme.px(12))
+        body = ttk.Frame(self, padding=theme.px(18))
         body.pack(fill=tk.BOTH, expand=True)
         body.columnconfigure(0, weight=1)
         body.rowconfigure(0, weight=1)
 
         links = ttk.Frame(body)
-        links.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(12)))
+        links.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(18)))
         links.columnconfigure(0, weight=1)
         links.rowconfigure(1, weight=1)
         ttk.Label(links, text="Geïnstalleerde modellen", style="Bold.TLabel").grid(
@@ -229,11 +227,11 @@ class LLMHubApp(tk.Tk):
         self.refresh_models()
 
     def _build_side(self, parent):
-        presets = ttk.LabelFrame(parent, text="Presets", padding=theme.px(8))
+        presets = ttk.LabelFrame(parent, text="Presets", padding=theme.px(10))
         presets.pack(fill=tk.X)
         for i, (name, (titel, omschrijving)) in enumerate(PRESET_INFO.items()):
             rij = ttk.Frame(presets)
-            rij.pack(fill=tk.X, pady=(0 if i == 0 else 8, 0))
+            rij.pack(fill=tk.X, pady=(0 if i == 0 else 6, 0))
             kop = ttk.Frame(rij)
             kop.pack(fill=tk.X)
             ttk.Label(kop, text=titel, style="Bold.TLabel").pack(side=tk.LEFT)
@@ -241,9 +239,9 @@ class LLMHubApp(tk.Tk):
                        command=lambda n=name: self.install_preset(n)).pack(
                 side=tk.RIGHT)
             ttk.Label(rij, text=omschrijving, style="Muted.TLabel",
-                      wraplength=theme.px(250), justify="left").pack(anchor="w")
+                      wraplength=theme.px(300), justify="left").pack(anchor="w")
 
-        verb = ttk.LabelFrame(parent, text="Verbindingen", padding=theme.px(8))
+        verb = ttk.LabelFrame(parent, text="Verbindingen", padding=theme.px(10))
         verb.pack(fill=tk.X, pady=(theme.px(10), 0))
         self.github_label = ttk.Label(verb, text="GitHub: controleren...",
                                       style="Muted.TLabel")
@@ -257,7 +255,7 @@ class LLMHubApp(tk.Tk):
         ttk.Button(verb, text="API-sleutel aanmaken", command=self.make_key).pack(
             anchor="w", pady=(6, 0))
 
-        onderhoud = ttk.LabelFrame(parent, text="Onderhoud", padding=theme.px(8))
+        onderhoud = ttk.LabelFrame(parent, text="Onderhoud", padding=theme.px(10))
         onderhoud.pack(fill=tk.X, pady=(theme.px(10), 0))
         ttk.Button(onderhoud, text="Modellenmap openen",
                    command=self.open_models_dir).pack(anchor="w")

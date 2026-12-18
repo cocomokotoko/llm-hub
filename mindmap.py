@@ -67,6 +67,22 @@ def map_bbox(nodes):
             max(n["y"] for n in nodes.values()) + NODE_H / 2)
 
 
+def branch_index(nodes, nid):
+    """Volgnummer van de tak (kind van de hoofdknoop) waartoe nid hoort.
+
+    Geeft None voor een hoofdknoop zelf of een knoop zonder bekende ouder.
+    """
+    zien = set()
+    while nid in nodes and nodes[nid]["parent_id"] in nodes and nid not in zien:
+        zien.add(nid)
+        ouder = nodes[nid]["parent_id"]
+        if nodes[ouder]["parent_id"] is None:
+            broers = sorted(k for k, v in nodes.items() if v["parent_id"] == ouder)
+            return broers.index(nid)
+        nid = ouder
+    return None
+
+
 def build_svg(nodes, pal=None):
     """Hele mindmap als SVG-tekst (lichte kleuren, geschikt voor afdrukken)."""
     bbox = map_bbox(nodes)
@@ -74,17 +90,23 @@ def build_svg(nodes, pal=None):
         return None
     pal = pal or theme.LIGHT
     doc = canvasview.SvgDoc(bbox, background="#ffffff")
-    for n in nodes.values():
+    cols = theme.BRANCH_LIGHT
+    for nid, n in nodes.items():
         p = n["parent_id"]
         if p is not None and p in nodes:
+            bi = branch_index(nodes, nid)
+            kleur = pal["line"] if bi is None else cols[bi % len(cols)]
             doc.polyline(canvasview.elbow(nodes[p]["x"], nodes[p]["y"] + NODE_H / 2,
                                           n["x"], n["y"] - NODE_H / 2),
-                         stroke=pal["line"], width=1.5)
-    for n in nodes.values():
+                         stroke=kleur, width=2)
+    for nid, n in nodes.items():
         top = n["parent_id"] is None
         doc.rect(n["x"] - NODE_W / 2, n["y"] - NODE_H / 2, NODE_W, NODE_H,
                  fill=pal["accent"] if top else pal["node_fill"],
-                 stroke=pal["accent"] if top else pal["line"])
+                 stroke=pal["accent"] if top else (
+                     cols[branch_index(nodes, nid) % len(cols)]
+                     if branch_index(nodes, nid) is not None else pal["line"]),
+                 stroke_width=1.5, rx=8)
         regels = textwrap.wrap(n["name"], 22)[:2] or [""]
         for i, regel in enumerate(regels):
             dy = (i - (len(regels) - 1) / 2) * 15
@@ -235,6 +257,7 @@ class MindmapWindow(tk.Toplevel):
         v = self.view
         s = v.scale
         w, h = NODE_W * s, NODE_H * s
+        cols = theme.branch_colors()
         for nid, n in self.nodes.items():
             par = n["parent_id"]
             if par is not None and par in self.nodes:
@@ -242,7 +265,10 @@ class MindmapWindow(tk.Toplevel):
                                      self.nodes[par]["y"] + NODE_H / 2)
                 x2, y2 = v.to_screen(n["x"], n["y"] - NODE_H / 2)
                 punten = [c for xy in canvasview.elbow(x1, y1, x2, y2) for c in xy]
-                c.create_line(*punten, fill=p["line"], width=max(1, round(1.5 * s)))
+                bi = branch_index(self.nodes, nid)
+                kleur = p["line"] if bi is None else cols[bi % len(cols)]
+                c.create_line(*punten, fill=kleur, width=max(1, round(2 * s)),
+                              smooth=True, splinesteps=16)
         for nid, n in self.nodes.items():
             sx, sy = v.to_screen(n["x"], n["y"])
             top = n["parent_id"] is None
@@ -253,12 +279,15 @@ class MindmapWindow(tk.Toplevel):
             else:
                 vulling = p["match"] if treffer else p["node_fill"]
                 tekst = p["text"]
+            bi = branch_index(self.nodes, nid)
+            tak = p["line"] if bi is None else cols[bi % len(cols)]
             if gekozen:
-                rand, dikte = (p["text"] if top else p["accent"]), 2
+                rand, dikte = (p["text"] if top else p["accent"]), 3
             else:
-                rand, dikte = (p["accent"] if top else p["line"]), 1
-            c.create_rectangle(sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2,
-                               fill=vulling, outline=rand, width=dikte)
+                rand, dikte = (p["accent"] if top else tak), 2
+            canvasview.round_rect(c, sx - w / 2, sy - h / 2, sx + w / 2,
+                                  sy + h / 2, 10 * s, fill=vulling,
+                                  outline=rand, width=dikte)
             naam = n["name"] if len(n["name"]) <= 60 else n["name"][:59] + "\u2026"
             c.create_text(sx, sy, text=naam, fill=tekst,
                           width=max(10, (NODE_W - 14) * s),
@@ -717,14 +746,15 @@ class MindmapWindow(tk.Toplevel):
         self.ctx.add_command(label="Verwijderen", command=self.delete_node)
 
     def _build(self):
-        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(8), theme.px(5)))
+        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(12), theme.px(9)))
         bar.pack(fill=tk.X)
-        for tekst, cmd in (("Kind toevoegen", self.add_child),
-                           ("Topniveau", self.add_top),
-                           ("Hernoemen", self.rename_selected),
-                           ("Verwijderen", self.delete_node)):
-            ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
-                side=tk.LEFT, padx=(0, 2))
+        for tekst, icon, cmd in (("Kind toevoegen", "plus", self.add_child),
+                                 ("Topniveau", "tree", self.add_top),
+                                 ("Hernoemen", None, self.rename_selected),
+                                 ("Verwijderen", "trash", self.delete_node)):
+            (theme.icon_button(bar, tekst, icon, cmd) if icon else
+             ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd)).pack(
+                side=tk.LEFT, padx=(0, 4))
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y,
                                                     padx=8, pady=2)
         for tekst, cmd in (("Ordenen", self.tidy), ("Passend", self.fit_view)):
@@ -732,8 +762,8 @@ class MindmapWindow(tk.Toplevel):
                 side=tk.LEFT, padx=(0, 2))
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y,
                                                     padx=8, pady=2)
-        ttk.Button(bar, text="Genereer met AI", style="Bar.TButton",
-                   command=self.generate_ai).pack(side=tk.LEFT)
+        theme.icon_button(bar, "Genereer met AI", "bolt",
+                          self.generate_ai).pack(side=tk.LEFT)
         self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=22)
         self.search_entry.pack(side=tk.RIGHT)
         ttk.Label(bar, text="Zoeken:", style="Bar.TLabel").pack(side=tk.RIGHT,

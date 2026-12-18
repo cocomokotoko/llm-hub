@@ -449,10 +449,11 @@ class StudyWindow(tk.Toplevel):
         self.vak_combo.pack(side=tk.LEFT, padx=(6, 4))
         self.vak_combo.bind("<<ComboboxSelected>>", lambda e: self._on_subject())
         self.vak_combo.bind("<Return>", lambda e: self._on_subject())
-        ttk.Button(top, text="Database-mindmap",
-                   command=self.open_dbgraph).pack(side=tk.RIGHT, padx=(6, 0))
-        ttk.Button(top, text="Mindmap openen",
-                   command=self.open_mindmap).pack(side=tk.RIGHT)
+        theme.icon_button(top, "Database-mindmap", "db", self.open_dbgraph,
+                          style="TButton", bg="surface2").pack(
+            side=tk.RIGHT, padx=(6, 0))
+        theme.icon_button(top, "Mindmap openen", "tree", self.open_mindmap,
+                          style="TButton", bg="surface2").pack(side=tk.RIGHT)
 
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill=tk.BOTH, expand=True, padx=theme.px(12),

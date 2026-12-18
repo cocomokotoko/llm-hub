@@ -1,8 +1,8 @@
 """Gedeeld uiterlijk van LLM Hub: licht en donker, lettertypen, sneltoetsen.
 
-Een sobere desktopstijl: systeemlettertype, platte vlakken met dunne
-randen, een warme papierachtige achtergrond en een enkele accentkleur
-(roest). Geen emoji, geen verlopen, geen afgeronde kaarten.
+Een moderne, strakke desktopstijl: systeemlettertype, platte vlakken met
+dunne randen, koele grijsblauwe vlakken, ruime witruimte en een enkele
+accentkleur (blauw). Geen emoji, geen verlopen.
 
 Gebruik in elk venster:
 
@@ -28,44 +28,48 @@ IS_WIN = sys.platform.startswith("win")
 SETTINGS_PATH = Path.home() / ".llm_hub" / "ui.json"
 
 LIGHT = {
-    "bg": "#f2f0eb",         # venster
-    "surface": "#fbfaf7",    # invoervelden, lijsten, tekenvlak
-    "surface2": "#e7e4dc",   # werkbalk, statusbalk, knoppen
-    "hover": "#dcd8cd",
-    "border": "#c9c4b8",
-    "text": "#1f1e1b",
-    "muted": "#5f5b52",
-    "accent": "#a8482a",
-    "accent_hover": "#8f3b21",
+    "bg": "#f4f6f8",         # venster
+    "surface": "#ffffff",    # invoervelden, lijsten, tekenvlak
+    "surface2": "#e9edf1",   # werkbalk, statusbalk, knoppen
+    "hover": "#dde3ea",
+    "border": "#cdd5de",
+    "text": "#16202a",
+    "muted": "#55616e",
+    "accent": "#1f5fbf",
+    "accent_hover": "#194f9f",
     "accent_fg": "#ffffff",
-    "select_bg": "#ead5c8",
-    "select_fg": "#1f1e1b",
-    "ok": "#2d6a3a",
-    "danger": "#a8321f",
-    "line": "#8f897c",
+    "select_bg": "#d6e4f7",
+    "select_fg": "#16202a",
+    "ok": "#1f7a45",
+    "danger": "#b3261e",
+    "line": "#8a97a6",
     "node_fill": "#ffffff",
-    "match": "#f3dfa6",
+    "match": "#fbe7a1",
 }
 
 DARK = {
-    "bg": "#1d1c1a",
-    "surface": "#262522",
-    "surface2": "#31302b",
-    "hover": "#3b3a34",
-    "border": "#47453e",
-    "text": "#e8e5de",
-    "muted": "#aca79b",
-    "accent": "#e08a5e",
-    "accent_hover": "#eba07a",
-    "accent_fg": "#1d1c1a",
-    "select_bg": "#4d3b30",
-    "select_fg": "#f2efe8",
-    "ok": "#86c391",
-    "danger": "#ea8a7a",
-    "line": "#7a766b",
-    "node_fill": "#31302b",
-    "match": "#5b4d22",
+    "bg": "#14181d",
+    "surface": "#1b2027",
+    "surface2": "#242b34",
+    "hover": "#2e3640",
+    "border": "#38424e",
+    "text": "#e6ebf0",
+    "muted": "#9fabb8",
+    "accent": "#6aa6f0",
+    "accent_hover": "#8bbcf5",
+    "accent_fg": "#0e1621",
+    "select_bg": "#26405f",
+    "select_fg": "#eef3f8",
+    "ok": "#7fcf97",
+    "danger": "#f09089",
+    "line": "#6b7888",
+    "node_fill": "#242b34",
+    "match": "#5a4d1f",
 }
+
+# Tak-kleuren voor mindmaps (blauw, groenblauw, groen, amber, koraal, leisteen)
+BRANCH_LIGHT = ["#1f5fbf", "#0f8a8a", "#2e8540", "#b7791f", "#c4452f", "#5a6b7d"]
+BRANCH_DARK = ["#6aa6f0", "#4fc3c3", "#7fcf97", "#e3b25a", "#f08a76", "#9fb0c2"]
 
 FONT_STEP_MIN, FONT_STEP_MAX = -2, 6
 
@@ -112,6 +116,10 @@ def is_dark():
     return _state["dark"]
 
 
+def branch_colors(dark=None):
+    return BRANCH_DARK if (_state["dark"] if dark is None else dark) else BRANCH_LIGHT
+
+
 def px(n):
     """Pixels, geschaald voor schermen met hoge resolutie (Windows/Linux)."""
     return int(round(n * _scale))
@@ -124,7 +132,7 @@ def _base_font():
     family = base.actual("family")
     size = abs(int(base.actual("size")))
     if not IS_MAC:
-        size = max(size, 10)
+        size = max(size, 10) + 1
     return family, size
 
 
@@ -205,7 +213,7 @@ def _apply_ttk(root):
     # knoppen
     st.configure("TButton", background=p["surface2"], foreground=p["text"],
                  bordercolor=p["border"], lightcolor=p["surface2"],
-                 darkcolor=p["surface2"], padding=(px(10), px(4)),
+                 darkcolor=p["surface2"], padding=(px(14), px(7)),
                  relief="flat", anchor="center", width=0)  # 0 = natuurlijke breedte
     st.map("TButton",
            background=[("disabled", p["bg"]), ("pressed", p["hover"]),
@@ -228,7 +236,7 @@ def _apply_ttk(root):
     st.configure("Danger.TButton", foreground=p["danger"])
     st.map("Danger.TButton", foreground=[("disabled", p["muted"])])
     st.configure("Bar.TButton", background=p["surface2"],
-                 bordercolor=p["surface2"], padding=(px(9), px(3)))
+                 bordercolor=p["surface2"], padding=(px(11), px(6)))
     st.map("Bar.TButton",
            background=[("disabled", p["surface2"]), ("pressed", p["hover"]),
                        ("active", p["hover"])],
@@ -239,7 +247,7 @@ def _apply_ttk(root):
     st.configure("TEntry", fieldbackground=p["surface"], foreground=p["text"],
                  bordercolor=p["border"], lightcolor=p["border"],
                  darkcolor=p["border"], insertcolor=p["text"],
-                 padding=(px(5), px(3)))
+                 padding=(px(8), px(6)))
     st.map("TEntry", fieldbackground=[("disabled", p["surface2"])],
            foreground=[("disabled", p["muted"])],
            bordercolor=[("focus", p["accent"])],
@@ -248,7 +256,7 @@ def _apply_ttk(root):
     st.configure("TCombobox", fieldbackground=p["surface"], background=p["surface2"],
                  foreground=p["text"], arrowcolor=p["text"],
                  bordercolor=p["border"], lightcolor=p["border"],
-                 darkcolor=p["border"], padding=(px(5), px(3)))
+                 darkcolor=p["border"], padding=(px(8), px(6)))
     st.map("TCombobox", fieldbackground=[("readonly", p["surface"])],
            bordercolor=[("focus", p["accent"])],
            selectbackground=[("readonly", p["surface"])],
@@ -270,7 +278,7 @@ def _apply_ttk(root):
     st.configure("TNotebook.Tab", background=p["surface2"],
                  foreground=p["muted"], bordercolor=p["border"],
                  lightcolor=p["surface2"], darkcolor=p["surface2"],
-                 padding=(px(14), px(5)))
+                 padding=(px(20), px(9)))
     st.map("TNotebook.Tab",
            background=[("selected", p["bg"]), ("active", p["hover"])],
            foreground=[("selected", p["text"])],
@@ -281,13 +289,13 @@ def _apply_ttk(root):
     st.configure("Treeview", background=p["surface"], fieldbackground=p["surface"],
                  foreground=p["text"], bordercolor=p["border"],
                  lightcolor=p["surface"], darkcolor=p["surface"],
-                 rowheight=lh + px(8))
+                 rowheight=lh + px(16))
     st.map("Treeview", background=[("selected", p["select_bg"])],
            foreground=[("selected", p["select_fg"])])
     st.configure("Treeview.Heading", background=p["surface2"],
                  foreground=p["text"], bordercolor=p["border"],
                  lightcolor=p["surface2"], darkcolor=p["surface2"],
-                 relief="flat", padding=(px(6), px(4)), font="llm.bold")
+                 relief="flat", padding=(px(8), px(7)), font="llm.bold")
     st.map("Treeview.Heading", background=[("active", p["hover"])])
 
     for orient in ("Vertical", "Horizontal"):
@@ -355,6 +363,21 @@ def watch(widget, fn):
             _listeners.remove(entry)
     widget.bind("<Destroy>", gone, add="+")
     fn()
+
+
+def icon_button(parent, text, icon, command, style="Bar.TButton", bg="surface2",
+                fg="text", size=18, **kw):
+    """Knop met zelfgetekend pictogram links van de tekst (themavolgend)."""
+    import icons
+    btn = ttk.Button(parent, text=text, style=style, command=command,
+                     compound=tk.LEFT if text else tk.CENTER, **kw)
+
+    def refresh():
+        btn._icon = icons.get(icon, color(fg), color(bg), px(size),
+                               master=btn)
+        btn.configure(image=btn._icon)
+    watch(btn, refresh)
+    return btn
 
 
 def _notify():

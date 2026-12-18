@@ -107,22 +107,54 @@ class ChatWindow(tk.Toplevel):
     def _build(self):
         self._build_menu()
 
-        onder = ttk.Frame(self, padding=(theme.px(10), theme.px(6)))
+        onder = ttk.Frame(self, padding=(theme.px(16), theme.px(12)))
         onder.pack(fill=tk.X, side=tk.BOTTOM)
-        self.entry = ttk.Entry(onder, state=tk.DISABLED)
+        self.status = ttk.Label(onder, text="", style="Muted.TLabel")
+        self.status.pack(side=tk.BOTTOM, anchor="w", pady=(theme.px(6), 0))
+        self.send_btn = theme.icon_button(onder, "Verstuur", "send", self.send,
+                                          style="Accent.TButton", bg="accent",
+                                          fg="accent_fg", state=tk.DISABLED)
+        self.send_btn.pack(side=tk.RIGHT, anchor="s", padx=(theme.px(10), 0))
+        self.entry = tk.Text(onder, height=3, wrap="word", relief="flat",
+                             borderwidth=0, highlightthickness=1,
+                             padx=theme.px(10), pady=theme.px(8),
+                             font="llm.ui", state=tk.DISABLED, undo=True)
         self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.entry.bind("<Return>", lambda e: self.send())
-        self.send_btn = ttk.Button(onder, text="Verstuur", style="Accent.TButton",
-                                   state=tk.DISABLED, command=self.send)
-        self.send_btn.pack(side=tk.LEFT, padx=(8, 0))
+        theme.watch(self.entry, self._style_entry)
+        self.entry.bind("<Return>", self._on_return)
+        self.entry.bind("<KP_Enter>", self._on_return)
+        self.entry.bind("<Shift-Return>", lambda e: None)  # nieuwe regel
 
         frame, self.chat = theme.scrolled_text(self)
-        frame.pack(fill=tk.BOTH, expand=True, padx=theme.px(10),
-                   pady=(theme.px(10), 0))
-        self.chat.configure(state=tk.DISABLED)
+        frame.pack(fill=tk.BOTH, expand=True, padx=theme.px(16),
+                   pady=(theme.px(16), 0))
+        self.chat.configure(state=tk.DISABLED, padx=theme.px(14),
+                            pady=theme.px(10))
         theme.watch(self.chat, self._style_chat)
         self._append("Assistant", "Model wordt geladen... dit kan 10-60 seconden "
                      "duren (afhankelijk van je pc).")
+
+    def _style_entry(self):
+        p = theme.palette()
+        self.entry.configure(
+            background=p["surface"], foreground=p["text"],
+            insertbackground=p["text"], highlightbackground=p["border"],
+            highlightcolor=p["accent"], selectbackground=p["select_bg"],
+            selectforeground=p["select_fg"])
+
+    def _on_return(self, event):
+        """Enter verstuurt, Shift+Enter geeft een nieuwe regel."""
+        if event.state & 0x1:
+            return None
+        self.send()
+        return "break"
+
+    def _dots(self, n=0):
+        if not self.busy:
+            self.status.config(text="")
+            return
+        self.status.config(text="Assistant is aan het typen" + "." * (n % 4))
+        theme.after(self, 400, lambda: self._dots(n + 1))
 
     def _build_menu(self):
         bar = tk.Menu(self)
@@ -158,11 +190,28 @@ class ChatWindow(tk.Toplevel):
 
     def _style_chat(self):
         p = theme.palette()
-        self.chat.tag_config("Jij", foreground=p["text"], font="llm.bold")
-        self.chat.tag_config("Assistant", foreground=p["accent"], font="llm.bold")
-        self.chat.tag_config("treffer", background=p["match"],
-                             foreground=p["text"])
-        self.chat.tag_raise("sel")
+        c = self.chat
+        c.configure(spacing1=0, spacing2=theme.px(3), spacing3=0)
+        c.tag_config("Jij", foreground=p["muted"], font="llm.bold",
+                     spacing1=theme.px(16))
+        c.tag_config("Assistant", foreground=p["accent"], font="llm.bold",
+                     spacing1=theme.px(16))
+        c.tag_config("body", lmargin1=theme.px(2), lmargin2=theme.px(2),
+                     spacing1=theme.px(3))
+        c.tag_config("body_Jij", background=p["surface2"],
+                     lmargin1=theme.px(12), lmargin2=theme.px(12),
+                     rmargin=theme.px(12), spacing1=theme.px(6),
+                     spacing3=theme.px(6))
+        c.tag_config("code", font="llm.mono", background=p["surface2"],
+                     lmargin1=theme.px(14), lmargin2=theme.px(14),
+                     rmargin=theme.px(14))
+        c.tag_config("kopieer", foreground=p["muted"], font="llm.small",
+                     underline=True)
+        c.tag_bind("kopieer", "<Enter>", lambda e: c.config(cursor="hand2"))
+        c.tag_bind("kopieer", "<Leave>", lambda e: c.config(cursor=""))
+        c.tag_config("treffer", background=p["match"], foreground=p["text"])
+        c.tag_raise("treffer")
+        c.tag_raise("sel")
 
     # ---- opslaan, kopiëren, zoeken ----
 
@@ -246,11 +295,33 @@ class ChatWindow(tk.Toplevel):
         win.bind("<Escape>", lambda e: win.destroy())
 
     def _append(self, who: str, text: str):
-        self.chat.config(state=tk.NORMAL)
-        self.chat.insert(tk.END, f"{who}: ", (who,))
-        self.chat.insert(tk.END, text + "\n\n")
-        self.chat.config(state=tk.DISABLED)
-        self.chat.see(tk.END)
+        self._msg_nr = getattr(self, "_msg_nr", 0) + 1
+        ctag = f"copy{self._msg_nr}"
+        c = self.chat
+        c.config(state=tk.NORMAL)
+        c.insert(tk.END, who, (who,))
+        if who == "Assistant" and not text.startswith(("FOUT", "Model ")):
+            c.insert(tk.END, "   ", (who,))
+            c.insert(tk.END, "Kopieer", ("kopieer", ctag))
+            c.tag_bind(ctag, "<Button-1>", lambda e, t=text: self._copy_text(t))
+        c.insert(tk.END, "\n", (who,))
+        body = "body_Jij" if who == "Jij" else "body"
+        for i, deel in enumerate(text.split("```")):
+            if i % 2 == 1:  # codeblok: eerste regel kan de taalnaam zijn
+                kop, _, rest = deel.partition("\n")
+                code = rest if rest and kop.strip().isalnum() else deel
+                c.insert(tk.END, code.strip("\n") + "\n", ("code",))
+            elif deel:
+                c.insert(tk.END, deel.strip("\n") + "\n", (body,))
+        c.config(state=tk.DISABLED)
+        c.see(tk.END)
+
+    def _copy_text(self, text):
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.config(text="Antwoord gekopieerd.")
+        theme.after(self, 2000, lambda: None if self.busy
+                    else self.status.config(text=""))
 
     def _enable(self, msg: str):
         self._append("Assistant", msg)
@@ -353,14 +424,15 @@ class ChatWindow(tk.Toplevel):
     def send(self):
         if self.busy or self.llm is None or not self.loaded:
             return
-        text = self.entry.get().strip()
+        text = self.entry.get("1.0", tk.END).strip()
         if not text:
             return
-        self.entry.delete(0, tk.END)
+        self.entry.delete("1.0", tk.END)
         self._append("Jij", text)
         self.busy = True
         self.send_btn.config(state=tk.DISABLED)
         self.entry.config(state=tk.DISABLED)
+        self._dots()
         threading.Thread(target=self._generate, args=(text,), daemon=True).start()
 
     def _generate(self, text: str):

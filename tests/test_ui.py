@@ -478,3 +478,34 @@ class WindowTests(TempDb, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IconTests(unittest.TestCase):
+    def test_all_icons_have_ink_and_background(self):
+        if not HAVE_TK:
+            self.skipTest("tkinter niet beschikbaar")
+        import icons
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("geen beeldscherm beschikbaar")
+        try:
+            for naam in icons.SHAPES:
+                with self.subTest(icoon=naam):
+                    img = icons.get(naam, "#000000", "#ffffff", 18)
+                    kleuren = {img.get(x, y) for x in range(18) for y in range(18)}
+                    self.assertIn((255, 255, 255), kleuren)
+                    self.assertTrue(any(k != (255, 255, 255) for k in kleuren))
+        finally:
+            root.destroy()
+
+
+class BranchTests(unittest.TestCase):
+    def test_branch_index(self):
+        import mindmap
+        n = {1: {"parent_id": None}, 2: {"parent_id": 1}, 3: {"parent_id": 1},
+             4: {"parent_id": 3}, 5: {"parent_id": 4}}
+        self.assertIsNone(mindmap.branch_index(n, 1))
+        self.assertEqual(mindmap.branch_index(n, 2), 0)
+        self.assertEqual(mindmap.branch_index(n, 3), 1)
+        self.assertEqual(mindmap.branch_index(n, 5), 1)

@@ -209,14 +209,16 @@ class DbGraphWindow(tk.Toplevel):
         theme.menu_item(m, "Zoeken", self.focus_search, "F")
 
     def _build(self):
-        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(8), theme.px(5)))
+        bar = ttk.Frame(self, style="Bar.TFrame", padding=(theme.px(12), theme.px(9)))
         bar.pack(fill=tk.X)
         ttk.Label(bar, text="Live inhoud van memory.db", style="Bar.TLabel").pack(
             side=tk.LEFT, padx=(2, 12))
-        for tekst, cmd in (("Verversen", self._refresh), ("Passend", self.fit_view),
-                           ("Exporteren (SVG)...", self.export_svg)):
-            ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
-                side=tk.LEFT, padx=(0, 2))
+        for tekst, icon, cmd in (("Verversen", "refresh", self._refresh),
+                                 ("Passend", None, self.fit_view),
+                                 ("Exporteren (SVG)...", "save", self.export_svg)):
+            (theme.icon_button(bar, tekst, icon, cmd) if icon else
+             ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd)).pack(
+                side=tk.LEFT, padx=(0, 4))
         self.search_entry = ttk.Entry(bar, textvariable=self.search_var, width=22)
         self.search_entry.pack(side=tk.RIGHT)
         ttk.Label(bar, text="Zoeken:", style="Bar.TLabel").pack(side=tk.RIGHT,
@@ -346,8 +348,8 @@ class DbGraphWindow(tk.Toplevel):
                 if doel in self._pos and doel != van and van in self._pos:
                     a, b = link_points(self.schema, self._pos, van, doel)
                     (x1, y1), (x2, y2) = v.to_screen(*a), v.to_screen(*b)
-                    c.create_line(x1, y1, x2, y2, fill=p["accent"], width=max(1, round(1.5 * s)),
-                                  dash=(5, 4), arrow=tk.LAST,
+                    c.create_line(x1, y1, x2, y2, fill=p["accent"], width=max(1, round(2 * s)),
+                                  dash=(6, 4), arrow=tk.LAST,
                                   arrowshape=(10 * s, 12 * s, 4 * s))
                     c.create_text((x1 + x2) / 2, (y1 + y2) / 2 - 8 * s, text=kolom,
                                   fill=p["muted"], font=theme.scaled_font(s * 0.9))
@@ -359,12 +361,14 @@ class DbGraphWindow(tk.Toplevel):
             dim = zoek and not geldig
             gekozen = t["name"] == self.selected
             rand = p["text"] if gekozen else p["line"]
-            c.create_rectangle(sx, sy, sx + w, sy + table_height(t) * s,
-                               fill=p["surface"], outline=rand,
-                               width=2 if gekozen else 1)
-            c.create_rectangle(sx, sy, sx + w, sy + hh,
-                               fill=p["surface2"] if dim else p["accent"],
-                               outline=p["surface2"] if dim else p["accent"])
+            kopkleur = p["surface2"] if dim else p["accent"]
+            canvasview.round_rect(c, sx, sy, sx + w, sy + table_height(t) * s,
+                                  8 * s, fill=p["surface"], outline=rand,
+                                  width=3 if gekozen else 1)
+            canvasview.round_rect(c, sx, sy, sx + w, sy + hh, 8 * s,
+                                  fill=kopkleur, outline=kopkleur)
+            c.create_rectangle(sx + 1, sy + hh / 2, sx + w - 1, sy + hh,
+                               fill=kopkleur, outline=kopkleur)
             kop = p["muted"] if dim else p["accent_fg"]
             c.create_text(sx + w / 2, sy + 13 * s, text=t["name"], fill=kop,
                           font=theme.scaled_font(s * 1.1, bold=True))

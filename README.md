@@ -57,7 +57,10 @@ python main.py key create/list/revoke
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),
 lettergrootte instelbaar, en menubalk, werkbalk en sneltoetsen in elk venster
-(**F1** toont de lijst). De belangrijkste:
+(**F1** toont de lijst). Strakke, koele stijl met veel witruimte, zelfgetekende
+pictogrammen, een chat met berichtblokken, codeblokken en een Kopieer-knop per
+antwoord (Enter verstuurt, Shift+Enter geeft een nieuwe regel) en mindmaps met een
+eigen kleur per tak. De belangrijkste:
 
 | Toets | Actie |
 |---|---|

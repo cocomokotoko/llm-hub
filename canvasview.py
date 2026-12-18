@@ -110,9 +110,10 @@ class SvgDoc:
         self.parts = []
         self.background = background
 
-    def rect(self, x, y, w, h, fill="none", stroke="none", stroke_width=1):
+    def rect(self, x, y, w, h, fill="none", stroke="none", stroke_width=1, rx=0):
         self.parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
+            f'rx="{rx:.1f}" '
             f'fill={quoteattr(fill)} stroke={quoteattr(stroke)} '
             f'stroke-width="{stroke_width}"/>')
 
@@ -162,3 +163,16 @@ def clip_to_rect(cx, cy, w, h, tx, ty):
     sy = (h / 2) / abs(dy) if dy else float("inf")
     t = min(sx, sy)
     return cx + dx * t, cy + dy * t
+
+
+def rounded_points(x1, y1, x2, y2, r):
+    """Hoekpunten voor een afgeronde rechthoek (gebruik met smooth=True)."""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    return [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+
+
+def round_rect(canvas, x1, y1, x2, y2, r, **kw):
+    """Afgeronde rechthoek op een tk.Canvas."""
+    return canvas.create_polygon(rounded_points(x1, y1, x2, y2, r),
+                                 smooth=True, **kw)
