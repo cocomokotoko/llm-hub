@@ -95,6 +95,20 @@ netwerk waar Windows zelf stuurprogramma's voor heeft, en een virtueel USB-stati
 een `autounattend.xml` waarmee Setup de TPM-, Secure Boot-, RAM-, schijf- en CPU-controle
 over slaat. Gebruik minstens 4096 MB, 2 processors en 64 GB schijf.
 
+Blokkeert Setup toch op TPM of Secure Boot (nieuwere Windows-versies kunnen de
+automatische methode negeren)? Klik in het VM-scherm op de foutmelding, druk
+**Shift+F10** en typ:
+
+```
+reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f
+reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f
+exit
+```
+
+Klik daarna **Vorige** en weer **Volgende**. Helpt dat niet, start dan in de
+opdrachtprompt `setup.exe /product server` vanuit de map `sources` van het
+ISO-station.
+
 ## Uiterlijk en bediening
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),

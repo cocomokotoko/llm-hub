@@ -365,7 +365,13 @@ def start(name: str) -> str:
                           "in een terminal voor de foutmelding.")
         if _pid(name):
             break
-    return f"VM '{name}' gestart."
+    tip = ""
+    if cfg.get("windows11"):
+        tip = (" Windows 11-modus staat aan. Blokkeert Setup toch op TPM/Secure "
+               "Boot: klik in het VM-scherm, druk Shift+F10 en typ de twee "
+               "reg add-opdrachten uit de README, sluit met exit en klik "
+               "Vorige en dan weer Volgende.")
+    return f"VM '{name}' gestart." + tip
 
 
 def _qmp(port: int, command: str) -> None:

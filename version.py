@@ -3,5 +3,5 @@
 Versie-informatie en repo-locatie voor de auto-update (updater.py).
 """
 
-APP_VERSION = "1.14.2"
+APP_VERSION = "1.14.3"
 REPO = "cocomokotoko/llm-hub"

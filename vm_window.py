@@ -66,7 +66,8 @@ class VmWindow(tk.Toplevel):
             except Exception:
                 continue
             self.tree.insert("", tk.END, iid=n, values=(
-                n, "draait" if vm.is_running(n) else "gestopt",
+                n, ("draait" if vm.is_running(n) else "gestopt")
+                + (" (Win 11)" if c.get("windows11") else ""),
                 f"{c['ram_mb']} MB", c["cpus"], f"{c['disk_gb']} GB"))
         if sel and self.tree.exists(sel[0]):
             self.tree.selection_set(sel[0])
