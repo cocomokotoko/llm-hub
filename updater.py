@@ -302,6 +302,12 @@ def check_and_download() -> str:
         if (IS_WINDOWS and naam.endswith(".exe") and "setup" not in naam
                 and url is None):
             url = asset["browser_download_url"]
+    if url is None and assets and not IS_WINDOWS:
+        # De release staat er al, maar het bestand voor dit systeem wordt
+        # apart (en later) gebouwd, bijvoorbeeld macOS.
+        return (f"Versie {tag} is uit, maar het bestand voor dit systeem "
+                f"({doel}) wordt nog gebouwd. Probeer het over een poosje "
+                "opnieuw.")
     if url is None:
         url = f"https://github.com/{REPO}/releases/download/{tag}/{doel}"
     return download_asset(url, tag)

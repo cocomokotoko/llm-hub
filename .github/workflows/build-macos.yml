@@ -1,0 +1,85 @@
+name: Build macOS (volgt na de release)
+
+# macOS-runners van GitHub zijn vaak traag of lang niet beschikbaar. Daarom
+# wacht de hoofdbuild (Windows + Linux) er niet op: die publiceert meteen,
+# en deze workflow voegt LLMHub-macos-arm64 later aan dezelfde release toe.
+on:
+  workflow_run:
+    workflows: ["Build en publiceer (Windows, Linux; macOS volgt apart)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Bestaande release-tag waaraan het macOS-bestand wordt toegevoegd"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    # Alleen na een hoofdbuild die niet is geannuleerd of overgeslagen.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'cancelled' }}
+    runs-on: macos-latest   # Apple Silicon (arm64), Metal staat standaard aan
+    timeout-minutes: 90
+    env:
+      FORCE_CMAKE: "1"
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Bepaal release-tag
+        id: rel
+        shell: bash
+        run: |
+          VERSION=$(python -c 'import version; print(version.APP_VERSION)')
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${VERSION}-b${{ github.event.workflow_run.run_number }}"
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "EXISTS=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "EXISTS=false" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG bestaat niet (hoofdbuild mislukt?); macOS wordt overgeslagen."
+          fi
+
+      - name: Cache engine-wheel
+        if: steps.rel.outputs.EXISTS == 'true'
+        id: wheelcache
+        uses: actions/cache@v4
+        with:
+          path: wheelhouse
+          key: llama-wheel-macos-${{ hashFiles('requirements.txt') }}--v1
+
+      - name: Compileer engine (alleen bij lege cache)
+        if: steps.rel.outputs.EXISTS == 'true' && steps.wheelcache.outputs.cache-hit != 'true'
+        run: |
+          pip wheel -r requirements.txt --no-binary llama-cpp-python \
+            --no-deps --no-cache-dir -w wheelhouse
+
+      - name: Installeer engine en PyInstaller
+        if: steps.rel.outputs.EXISTS == 'true'
+        run: pip install --find-links wheelhouse -r requirements.txt pyinstaller
+
+      - name: Build LLMHub-macos-arm64
+        if: steps.rel.outputs.EXISTS == 'true'
+        run: |
+          pyinstaller --onefile --collect-all llama_cpp \
+            --hidden-import llama_cpp --name LLMHub gui.py
+          cp dist/LLMHub LLMHub-macos-arm64
+          chmod +x LLMHub-macos-arm64
+
+      - name: Voeg toe aan de release
+        if: steps.rel.outputs.EXISTS == 'true'
+        run: gh release upload "${{ steps.rel.outputs.TAG }}" LLMHub-macos-arm64 --clobber

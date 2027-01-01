@@ -1,4 +1,4 @@
-name: Build en publiceer (Windows, macOS, Linux)
+name: Build en publiceer (Windows, Linux; macOS volgt apart)
 
 on:
   push:
@@ -53,17 +53,8 @@ jobs:
               -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=OFF -DGGML_FMA=OFF
               -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX512=OFF
             pyi_flags: --onefile
-          - name: macos
-            os: macos-latest   # Apple Silicon (arm64), Metal staat standaard aan
-            asset: LLMHub-macos-arm64
-            cmake_args: ""
-            pyi_flags: --onefile
     name: build-${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # macOS-runners zijn bij GitHub soms uren niet beschikbaar. Dat mag de
-    # run niet rood maken: Windows en Linux blijven verplicht, macOS komt
-    # mee zodra er wel een runner is.
-    continue-on-error: ${{ matrix.name == 'macos' }}
     timeout-minutes: 60
     env:
       FORCE_CMAKE: "1"
@@ -173,7 +164,8 @@ jobs:
           tag_name: v${{ steps.ver.outputs.VERSION }}-b${{ github.run_number }}
           name: LLM Hub v${{ steps.ver.outputs.VERSION }}
           body: |
-            Nieuwste versie voor Windows, macOS en Linux.
+            Nieuwste versie voor Windows, macOS en Linux. Het macOS-bestand
+            wordt apart gebouwd en komt er een poosje later bij.
 
             | Systeem | Bestand |
             |---|---|

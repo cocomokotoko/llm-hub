@@ -113,8 +113,13 @@ class WorkflowTests(unittest.TestCase):
         wf = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml")
                             .read_text(encoding="utf-8"))
         names = {i["name"] for i in wf["jobs"]["build"]["strategy"]["matrix"]["include"]}
-        self.assertEqual(names, {"windows", "linux", "macos"})
+        # macOS staat bewust in een eigen workflow: de release wacht er niet op
+        self.assertEqual(names, {"windows", "linux"})
         self.assertEqual(wf["jobs"]["build"]["needs"], "check")
+        mac = yaml.safe_load((ROOT / ".github" / "workflows" / "build-macos.yml")
+                             .read_text(encoding="utf-8"))
+        self.assertEqual(mac["jobs"]["build-macos"]["runs-on"], "macos-latest")
+        self.assertEqual(mac[True]["workflow_run"]["workflows"], [wf["name"]])
 
 
 if __name__ == "__main__":
