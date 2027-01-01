@@ -72,6 +72,12 @@ Het netwerk is alleen uitgaand (NAT). De AI mag VM's maken, starten en netjes
 afsluiten (`vm_create`, `vm_start`, `vm_stop`, `vm_list`, `vm_status`), maar niet
 verwijderen; dat doe je zelf door de map van de VM te wissen.
 
+**Windows 11 in een VM:** zet de *Windows 11-modus* aan (vinkje bij een nieuwe VM, of de
+knop in het VM-venster). De VM krijgt dan UEFI (als QEMU die meelevert), schijf en
+netwerk waar Windows zelf stuurprogramma's voor heeft, en een virtueel USB-station met
+een `autounattend.xml` waarmee Setup de TPM-, Secure Boot-, RAM-, schijf- en CPU-controle
+over slaat. Gebruik minstens 4096 MB, 2 processors en 64 GB schijf.
+
 ## Uiterlijk en bediening
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),

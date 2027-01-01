@@ -28,7 +28,8 @@ class VmWindow(tk.Toplevel):
             side=tk.LEFT, padx=(0, 4))
         for tekst, cmd in (("Starten", self.starten), ("Afsluiten", self.afsluiten),
                            ("Geforceerd stoppen", self.forceer),
-                           ("ISO kiezen...", self.iso)):
+                           ("ISO kiezen...", self.iso),
+                           ("Windows 11-modus", self.win11)):
             ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
                 side=tk.LEFT, padx=(0, 4))
         theme.icon_button(bar, "Verversen", "refresh", self._vernieuw).pack(
@@ -132,6 +133,23 @@ class VmWindow(tk.Toplevel):
             except vm.VmError as exc:
                 self.melding.config(text=f"FOUT: {exc}")
 
+    def win11(self):
+        n = self._gekozen()
+        if not n:
+            return
+        nu = not vm.load(n).get("windows11")
+        try:
+            vm.set_windows11(n, nu)
+        except vm.VmError as exc:
+            self.melding.config(text=f"FOUT: {exc}")
+            return
+        self.melding.config(text=(
+            "Windows 11-modus AAN: Setup slaat de TPM-, Secure Boot-, RAM-, "
+            "schijf- en CPU-controle over. Start de VM opnieuw op. Geef hem "
+            "minstens 4096 MB, 2 processors en 64 GB schijf." if nu else
+            "Windows 11-modus uit."))
+        self._vernieuw(stil=True)
+
     def nieuw(self):
         win = tk.Toplevel(self)
         win.title("Nieuwe virtuele machine")
@@ -155,14 +173,20 @@ class VmWindow(tk.Toplevel):
             filedialog.askopenfilename(parent=win, filetypes=[
                 ("ISO-bestanden", "*.iso"), ("Alle bestanden", "*.*")])
             or velden["iso"].get())).grid(row=9, column=1, padx=(6, 0))
+        w11 = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Windows 11 (slaat TPM/Secure Boot-controle over)",
+                        variable=w11, command=lambda: (
+                            velden["ram_mb"].set("4096"), velden["disk_gb"].set("64"))
+                        if w11.get() else None).grid(
+            row=10, column=0, columnspan=2, sticky="w", pady=(0, theme.px(6)))
         fout = ttk.Label(f, text="", style="Danger.TLabel", wraplength=theme.px(360))
-        fout.grid(row=10, column=0, columnspan=2, sticky="w")
+        fout.grid(row=11, column=0, columnspan=2, sticky="w")
 
         def maak():
             try:
                 vm.create(velden["naam"].get(), velden["ram_mb"].get(),
                           velden["cpus"].get(), velden["disk_gb"].get(),
-                          velden["iso"].get().strip())
+                          velden["iso"].get().strip(), w11.get())
             except vm.VmError as exc:
                 fout.config(text=str(exc))
                 return
@@ -170,7 +194,7 @@ class VmWindow(tk.Toplevel):
             self._vernieuw()
             self.melding.config(text="VM gemaakt. Kies hem en klik op Starten.")
         kn = ttk.Frame(f)
-        kn.grid(row=11, column=0, columnspan=2, sticky="e", pady=(theme.px(10), 0))
+        kn.grid(row=12, column=0, columnspan=2, sticky="e", pady=(theme.px(10), 0))
         ttk.Button(kn, text="Annuleren", command=win.destroy).pack(side=tk.RIGHT)
         ttk.Button(kn, text="Maken", style="Accent.TButton", command=maak).pack(
             side=tk.RIGHT, padx=(0, 6))

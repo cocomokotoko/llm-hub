@@ -77,6 +77,54 @@ class CommandTests(unittest.TestCase):
         self.assertIn("virt", c)
 
 
+class Windows11Tests(Base):
+    cfg = {"name": "w", "ram_mb": 4096, "cpus": 2, "disk_gb": 64, "iso": "/x/w.iso",
+           "windows11": True}
+
+    def test_unattend_is_valid_xml_with_all_bypasses(self):
+        import xml.dom.minidom
+        x = vm.unattend_xml()
+        xml.dom.minidom.parseString(x)
+        for k in ("BypassTPMCheck", "BypassSecureBootCheck"):
+            self.assertIn(f"/v {k} /t REG_DWORD /d 1", x)
+        self.assertIn("HKLM\\SYSTEM\\Setup\\LabConfig", x)
+
+    def test_command_attaches_autounattend_drive_and_uefi(self):
+        c = vm.build_command(self.cfg, "qemu", Path("d.qcow2"), Path("p"), 1,
+                             plat="linux", arch="x86_64",
+                             unattend_dir="/v,m/unattend",
+                             uefi=("/c.fd", "/vars.fd"))
+        tekst = " ".join(c)
+        self.assertIn("fat:ro:/v,,m/unattend", tekst)  # komma verdubbeld
+        self.assertIn("usb-storage,drive=unatt", tekst)
+        self.assertIn("if=pflash,format=raw,readonly=on,file=/c.fd", tekst)
+
+    def test_windows_uses_inbox_drivers(self):
+        c = " ".join(vm.build_command(self.cfg, "qemu", Path("d.qcow2"), Path("p"),
+                                      1, plat="linux", arch="x86_64"))
+        self.assertIn("ide-hd", c)
+        self.assertIn("e1000e", c)
+        self.assertNotIn("virtio", c)
+
+    def test_plain_vm_has_no_extras(self):
+        c = vm.build_command(dict(self.cfg, windows11=False), "qemu", Path("d"),
+                             Path("p"), 1, plat="linux", arch="x86_64",
+                             unattend_dir="/u", uefi=("/c", "/v"))
+        self.assertNotIn("usb-storage,drive=unatt", " ".join(c))
+
+    def test_toggle_and_status(self):
+        with mock.patch.object(vm, "host_arch", return_value="x86_64"):
+            self.fake_create("w11", windows11=True)
+            self.assertIn("Windows 11-modus", vm.status("w11"))
+            vm.set_windows11("w11", False)
+            self.assertNotIn("Windows 11-modus", vm.status("w11"))
+
+    def test_not_on_arm(self):
+        with mock.patch.object(vm, "host_arch", return_value="aarch64"):
+            with self.assertRaises(vm.VmError):
+                vm.create("w11", windows11=True)
+
+
 class LifecycleTests(Base):
     def test_create_list_status(self):
         cfg = self.fake_create("demo", ram_mb=1024, cpus=1, disk_gb=5)

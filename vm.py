@@ -73,6 +73,55 @@ def qemu_available() -> bool:
     return bool(find_tool(f"qemu-system-{host_arch()}") and find_tool("qemu-img"))
 
 
+BYPASS_KEYS = ("BypassTPMCheck", "BypassSecureBootCheck", "BypassRAMCheck",
+               "BypassStorageCheck", "BypassCPUCheck")
+
+
+def unattend_xml() -> str:
+    """autounattend.xml: zet de Windows 11-controles in Setup uit (alleen voor VM's).
+
+    Windows Setup leest dit bestand van elk aangesloten station en voert de
+    opdrachten uit voordat de systeemcontrole komt. Het is dezelfde
+    LabConfig-methode die Microsoft zelf noemt voor testmachines.
+    """
+    cmds = "".join(
+        f"<RunSynchronousCommand wcm:action=\"add\"><Order>{i}</Order>"
+        f"<Path>reg add HKLM\\SYSTEM\\Setup\\LabConfig /v {k} /t REG_DWORD "
+        f"/d 1 /f</Path></RunSynchronousCommand>"
+        for i, k in enumerate(BYPASS_KEYS, 1))
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<unattend xmlns="urn:schemas-microsoft-com:unattend"><settings pass="windowsPE">'
+            '<component name="Microsoft-Windows-Setup" processorArchitecture="amd64" '
+            'publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" '
+            'xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">'
+            f'<RunSynchronous>{cmds}</RunSynchronous></component></settings></unattend>\n')
+
+
+def _qpath(p) -> str:
+    """Pad veilig in een QEMU-optie (een komma wordt ',,')."""
+    return str(p).replace(",", ",,")
+
+
+def _find_uefi_x86():
+    """(code, vars-sjabloon) van edk2/OVMF voor x86-64, of None."""
+    mappen = [Path("/usr/share/qemu"), Path("/usr/share/edk2/ovmf"),
+              Path("/opt/homebrew/share/qemu"), Path("/usr/local/share/qemu")]
+    if IS_WINDOWS:
+        for env in ("ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(env):
+                mappen.append(Path(os.environ[env]) / "qemu" / "share")
+    for m in mappen:
+        code, vars_ = m / "edk2-x86_64-code.fd", m / "edk2-i386-vars.fd"
+        if code.is_file() and vars_.is_file():
+            return str(code), str(vars_)
+    for code, vars_ in (("/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd"),
+                        ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+                        ("/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd")):
+        if Path(code).is_file() and Path(vars_).is_file():
+            return code, vars_
+    return None
+
+
 def _firmware_aarch64():
     for p in ("/opt/homebrew/share/qemu/edk2-aarch64-code.fd",
               "/usr/local/share/qemu/edk2-aarch64-code.fd",
@@ -128,8 +177,10 @@ def list_vms() -> list:
                   if (p / "vm.json").is_file() and NAME_RE.match(p.name))
 
 
-def create(name, ram_mb=2048, cpus=2, disk_gb=20, iso_path=""):
+def create(name, ram_mb=2048, cpus=2, disk_gb=20, iso_path="", windows11=False):
     name, w = validate(name, ram_mb, cpus, disk_gb)
+    if windows11 and host_arch() != "x86_64":
+        raise VmError("De Windows 11-modus is voor x86-64 computers.")
     d = VMS_DIR / name
     if d.exists():
         raise VmError(f"VM '{name}' bestaat al.")
@@ -149,7 +200,7 @@ def create(name, ram_mb=2048, cpus=2, disk_gb=20, iso_path=""):
     except Exception as exc:
         shutil.rmtree(d, ignore_errors=True)
         raise VmError(f"Schijf maken mislukt: {exc}") from None
-    cfg = dict(w, name=name, iso=iso, arch=host_arch())
+    cfg = dict(w, name=name, iso=iso, arch=host_arch(), windows11=bool(windows11))
     _save(name, cfg)
     return cfg
 
@@ -162,8 +213,17 @@ def set_iso(name: str, iso_path: str) -> None:
     _save(name, cfg)
 
 
+def set_windows11(name: str, aan: bool) -> None:
+    cfg = load(name)
+    if aan and (cfg.get("arch") or host_arch()) != "x86_64":
+        raise VmError("De Windows 11-modus is voor x86-64 computers.")
+    cfg["windows11"] = bool(aan)
+    _save(name, cfg)
+
+
 def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int,
-                  plat: str = None, arch: str = None, firmware: str = None):
+                  plat: str = None, arch: str = None, firmware: str = None,
+                  unattend_dir=None, uefi=None):
     """De QEMU-opdracht voor een VM. Puur (geen bestanden/processen)."""
     plat = plat or sys.platform
     arch = arch or cfg.get("arch") or host_arch()
@@ -174,8 +234,13 @@ def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int
     cmd = [qemu, "-name", cfg["name"], "-m", str(cfg["ram_mb"]),
            "-smp", str(cfg["cpus"]), *accel,
            "-pidfile", str(pidfile),
-           "-drive", f"file={disk},format=qcow2,if=virtio",
-           "-nic", "user,model=virtio-net-pci",
+           *(["-drive", f"file={disk},format=qcow2,if=none,id=hd0",
+              "-device", "ich9-ahci,id=ahci", "-device", "ide-hd,drive=hd0,bus=ahci.0",
+              "-nic", "user,model=e1000e"]
+             # Windows heeft geen virtio-stuurprogramma's: gebruik AHCI en Intel-netwerk
+             if cfg.get("windows11") else
+             ["-drive", f"file={disk},format=qcow2,if=virtio",
+              "-nic", "user,model=virtio-net-pci"]),
            "-qmp", f"tcp:127.0.0.1:{qmp_port},server=on,wait=off"]
     if arch == "aarch64":
         if not firmware:
@@ -187,7 +252,16 @@ def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int
                 "-device", "virtio-gpu-pci", "-device", "qemu-xhci",
                 "-device", "usb-kbd", "-device", "usb-mouse"]
     else:
-        cmd += ["-machine", "q35", "-cpu", "max", "-vga", "virtio"]
+        cmd += ["-machine", "q35", "-cpu", "max",
+                "-vga", "std" if cfg.get("windows11") else "virtio"]
+    if cfg.get("windows11") and arch == "x86_64":
+        if uefi:  # (code, vars-kopie van deze VM)
+            cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={_qpath(uefi[0])}",
+                    "-drive", f"if=pflash,format=raw,file={_qpath(uefi[1])}"]
+        if unattend_dir:  # Setup vindt autounattend.xml op dit virtuele USB-station
+            cmd += ["-drive", f"file=fat:ro:{_qpath(unattend_dir)},format=raw,"
+                              "if=none,id=unatt,readonly=on",
+                    "-device", "qemu-xhci", "-device", "usb-storage,drive=unatt"]
     if cfg.get("iso"):
         cmd += ["-cdrom", cfg["iso"], "-boot", "order=dc"]
     return cmd
@@ -241,8 +315,20 @@ def start(name: str) -> str:
         raise VmError(INSTALL_HINT)
     d = vm_dir(name)
     port = _free_port()
+    unattend = uefi = None
+    if cfg.get("windows11"):
+        unattend = d / "unattend"
+        unattend.mkdir(exist_ok=True)
+        (unattend / "autounattend.xml").write_text(unattend_xml(), encoding="utf-8")
+        gevonden = _find_uefi_x86()
+        if gevonden:
+            vars_kopie = d / "uefi_vars.fd"
+            if not vars_kopie.is_file():
+                shutil.copyfile(gevonden[1], vars_kopie)
+            uefi = (gevonden[0], str(vars_kopie))
     cmd = build_command(cfg, qemu, d / "disk.qcow2", d / "vm.pid", port,
-                        firmware=_firmware_aarch64())
+                        firmware=_firmware_aarch64(), unattend_dir=unattend,
+                        uefi=uefi)
     (d / "qmp.port").write_text(str(port))
     kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
           "stdin": subprocess.DEVNULL}
@@ -294,7 +380,8 @@ def status(name: str) -> str:
     cfg = load(name)
     return (f"{name}: {'draait' if is_running(name) else 'gestopt'}, "
             f"{cfg['ram_mb']} MB RAM, {cfg['cpus']} cpu, {cfg['disk_gb']} GB schijf"
-            + (f", ISO: {Path(cfg['iso']).name}" if cfg.get("iso") else ""))
+            + (f", ISO: {Path(cfg['iso']).name}" if cfg.get("iso") else "")
+            + (", Windows 11-modus" if cfg.get("windows11") else ""))
 
 
 # ---------------------------------------------------------------- AI-tools
@@ -330,9 +417,9 @@ def vm_status(name: str) -> str:
 
 @_veilig
 def vm_create(name: str, ram_mb: int = 2048, cpus: int = 2, disk_gb: int = 20,
-              iso_path: str = "") -> str:
-    """Maak een nieuwe VM (lege schijf, optioneel met installatie-ISO)."""
-    cfg = create(name, ram_mb, cpus, disk_gb, iso_path)
+              iso_path: str = "", windows11: bool = False) -> str:
+    """Maak een nieuwe VM (lege schijf, optioneel ISO; windows11=true voor Windows 11)."""
+    cfg = create(name, ram_mb, cpus, disk_gb, iso_path, windows11)
     return f"VM '{cfg['name']}' gemaakt. Start hem met vm_start."
 
 

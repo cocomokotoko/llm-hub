@@ -48,7 +48,7 @@ list or search result):
 - gmail_list_mail(), gmail_search_mail(text), gmail_read_mail(message_id): Gmail
 - proton_list_mail(), proton_search_mail(text), proton_read_mail(uid): Proton Mail
 Virtual machines (QEMU, needs QEMU installed; opens a QEMU window):
-- vm_list(), vm_status(name), vm_create(name, ram_mb, cpus, disk_gb, iso_path),
+- vm_list(), vm_status(name), vm_create(name, ram_mb, cpus, disk_gb, iso_path, windows11),
   vm_start(name), vm_stop(name) (graceful shutdown). There is no delete tool.
 Call tools by replying with a single JSON line:
 {"tool": "sql", "args": {"query": "..."}}
