@@ -115,7 +115,10 @@ class ThemeTests(unittest.TestCase):
                  ("muted", "hover"), ("accent_fg", "accent"),
                  ("accent_fg", "accent_hover"), ("select_fg", "select_bg"),
                  ("text", "match"), ("text", "node_fill"), ("ok", "bg"),
-                 ("danger", "bg"), ("accent", "surface")]
+                 ("danger", "bg"), ("accent", "surface"), ("accent", "bg"),
+                 ("bar_fg", "bar"), ("bar_fg", "bar_hover"),
+                 ("bar_muted", "bar"), ("bar_muted", "bar_hover"),
+                 ("bar_ok", "bar")]
         for naam, pal in (("licht", theme.LIGHT), ("donker", theme.DARK)):
             for a, b in paren:
                 with self.subTest(modus=naam, paar=f"{a}/{b}"):

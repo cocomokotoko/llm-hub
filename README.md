@@ -76,7 +76,8 @@ verwijderen; dat doe je zelf door de map van de VM te wissen.
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),
 lettergrootte instelbaar, en menubalk, werkbalk en sneltoetsen in elk venster
-(**F1** toont de lijst). Strakke, koele stijl met veel witruimte, zelfgetekende
+(**F1** toont de lijst). Strakke stijl in een petrol-kleurenthema (diepe werk- en statusbalk, lichte
+groenblauwe vlakken, ook in donkere modus) met veel witruimte, zelfgetekende
 pictogrammen, een chat met berichtblokken, codeblokken en een Kopieer-knop per
 antwoord (Enter verstuurt, Shift+Enter geeft een nieuwe regel) en mindmaps met een
 eigen kleur per tak. De belangrijkste:

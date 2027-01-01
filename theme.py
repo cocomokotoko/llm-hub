@@ -28,48 +28,58 @@ IS_WIN = sys.platform.startswith("win")
 SETTINGS_PATH = Path.home() / ".llm_hub" / "ui.json"
 
 LIGHT = {
-    "bg": "#f4f6f8",         # venster
+    "bg": "#f0f6f6",         # venster (lichte petrol-tint)
     "surface": "#ffffff",    # invoervelden, lijsten, tekenvlak
-    "surface2": "#e9edf1",   # werkbalk, statusbalk, knoppen
-    "hover": "#dde3ea",
-    "border": "#cdd5de",
-    "text": "#16202a",
-    "muted": "#55616e",
-    "accent": "#1f5fbf",
-    "accent_hover": "#194f9f",
+    "surface2": "#e0eded",   # knoppen, kopjes, codeblokken
+    "hover": "#cde2e2",
+    "border": "#b7cfcf",
+    "text": "#12262a",
+    "muted": "#46616a",
+    "accent": "#0b6e6e",     # petrol
+    "accent_hover": "#085656",
     "accent_fg": "#ffffff",
-    "select_bg": "#d6e4f7",
-    "select_fg": "#16202a",
+    "select_bg": "#c3e5e1",
+    "select_fg": "#12262a",
     "ok": "#1f7a45",
     "danger": "#b3261e",
-    "line": "#8a97a6",
+    "line": "#7b9a9c",
     "node_fill": "#ffffff",
     "match": "#fbe7a1",
+    "bar": "#0f3d42",        # werkbalk en statusbalk (diep petrol)
+    "bar_fg": "#eaf6f5",
+    "bar_muted": "#a9cfcc",
+    "bar_hover": "#1a555b",
+    "bar_ok": "#8fe0a8",
 }
 
 DARK = {
-    "bg": "#14181d",
-    "surface": "#1b2027",
-    "surface2": "#242b34",
-    "hover": "#2e3640",
-    "border": "#38424e",
-    "text": "#e6ebf0",
-    "muted": "#9fabb8",
-    "accent": "#6aa6f0",
-    "accent_hover": "#8bbcf5",
-    "accent_fg": "#0e1621",
-    "select_bg": "#26405f",
-    "select_fg": "#eef3f8",
+    "bg": "#0f1a1c",
+    "surface": "#152326",
+    "surface2": "#1c3034",
+    "hover": "#264247",
+    "border": "#2f4f54",
+    "text": "#e4f0ef",
+    "muted": "#9db9b8",
+    "accent": "#4fc1b8",
+    "accent_hover": "#75d3cb",
+    "accent_fg": "#06201f",
+    "select_bg": "#1f4a4b",
+    "select_fg": "#eef8f7",
     "ok": "#7fcf97",
     "danger": "#f09089",
-    "line": "#6b7888",
-    "node_fill": "#242b34",
+    "line": "#5f8184",
+    "node_fill": "#1c3034",
     "match": "#5a4d1f",
+    "bar": "#0a2a2e",
+    "bar_fg": "#e4f0ef",
+    "bar_muted": "#9db9b8",
+    "bar_hover": "#15434a",
+    "bar_ok": "#8fe0a8",
 }
 
-# Tak-kleuren voor mindmaps (blauw, groenblauw, groen, amber, koraal, leisteen)
-BRANCH_LIGHT = ["#1f5fbf", "#0f8a8a", "#2e8540", "#b7791f", "#c4452f", "#5a6b7d"]
-BRANCH_DARK = ["#6aa6f0", "#4fc3c3", "#7fcf97", "#e3b25a", "#f08a76", "#9fb0c2"]
+# Tak-kleuren voor mindmaps (petrol, blauw, groen, amber, koraal, leisteen)
+BRANCH_LIGHT = ["#0b6e6e", "#2563c4", "#2e8540", "#b7791f", "#c4452f", "#5a6b7d"]
+BRANCH_DARK = ["#4fc1b8", "#6aa6f0", "#7fcf97", "#e3b25a", "#f08a76", "#9fb0c2"]
 
 FONT_STEP_MIN, FONT_STEP_MAX = -2, 6
 
@@ -193,7 +203,7 @@ def _apply_ttk(root):
                  focuscolor=p["muted"], font="llm.ui")
 
     st.configure("TFrame", background=p["bg"])
-    st.configure("Bar.TFrame", background=p["surface2"])
+    st.configure("Bar.TFrame", background=p["bar"])
     st.configure("Surface.TFrame", background=p["surface"])
     st.configure("TLabel", background=p["bg"], foreground=p["text"])
     st.configure("Muted.TLabel", foreground=p["muted"])
@@ -201,9 +211,9 @@ def _apply_ttk(root):
     st.configure("Head.TLabel", font="llm.head")
     st.configure("Ok.TLabel", foreground=p["ok"])
     st.configure("Danger.TLabel", foreground=p["danger"])
-    st.configure("Bar.TLabel", background=p["surface2"], foreground=p["muted"],
+    st.configure("Bar.TLabel", background=p["bar"], foreground=p["bar_muted"],
                  font="llm.small")
-    st.configure("BarOk.TLabel", background=p["surface2"], foreground=p["ok"],
+    st.configure("BarOk.TLabel", background=p["bar"], foreground=p["bar_ok"],
                  font="llm.small")
     st.configure("Quiz.TLabel", background=p["surface"], foreground=p["text"])
     st.configure("QuizAnswer.TLabel", background=p["surface"],
@@ -235,13 +245,17 @@ def _apply_ttk(root):
            foreground=[("disabled", p["muted"])])
     st.configure("Danger.TButton", foreground=p["danger"])
     st.map("Danger.TButton", foreground=[("disabled", p["muted"])])
-    st.configure("Bar.TButton", background=p["surface2"],
-                 bordercolor=p["surface2"], padding=(px(11), px(6)))
+    st.configure("Bar.TButton", background=p["bar"], foreground=p["bar_fg"],
+                 bordercolor=p["bar"], lightcolor=p["bar"], darkcolor=p["bar"],
+                 padding=(px(11), px(6)))
     st.map("Bar.TButton",
-           background=[("disabled", p["surface2"]), ("pressed", p["hover"]),
-                       ("active", p["hover"])],
-           bordercolor=[("active", p["border"])],
-           foreground=[("disabled", p["muted"])])
+           background=[("disabled", p["bar"]), ("pressed", p["bar_hover"]),
+                       ("active", p["bar_hover"])],
+           bordercolor=[("active", p["bar_hover"])],
+           lightcolor=[("active", p["bar_hover"])],
+           darkcolor=[("active", p["bar_hover"])],
+           foreground=[("disabled", p["bar_muted"])])
+    st.configure("Head.TLabel", foreground=p["accent"])
 
     # invoer
     st.configure("TEntry", fieldbackground=p["surface"], foreground=p["text"],
@@ -309,7 +323,7 @@ def _apply_ttk(root):
     st.configure("TLabelframe", background=p["bg"], bordercolor=p["border"],
                  lightcolor=p["bg"], darkcolor=p["bg"])
     st.configure("TLabelframe.Label", background=p["bg"],
-                 foreground=p["text"], font="llm.bold")
+                 foreground=p["accent"], font="llm.bold")
     st.configure("TPanedwindow", background=p["bg"])
     st.configure("Sash", sashthickness=px(5), gripcount=0,
                  background=p["border"])
@@ -365,8 +379,8 @@ def watch(widget, fn):
     fn()
 
 
-def icon_button(parent, text, icon, command, style="Bar.TButton", bg="surface2",
-                fg="text", size=18, **kw):
+def icon_button(parent, text, icon, command, style="Bar.TButton", bg="bar",
+                fg="bar_fg", size=18, **kw):
     """Knop met zelfgetekend pictogram links van de tekst (themavolgend)."""
     import icons
     btn = ttk.Button(parent, text=text, style=style, command=command,
