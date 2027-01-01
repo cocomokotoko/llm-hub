@@ -7,8 +7,17 @@
 ; elke CPU sinds 2011, dus er is geen aparte Compat-versie meer.
 
 !ifndef VERSION
-  !define VERSION "0"
+  !define VERSION "0.0.0"
 !endif
+
+; Bestandseigenschappen van de installer (Uitgever/Bedrijf: cocomokotoko)
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "LLM Hub"
+VIAddVersionKey "CompanyName" "cocomokotoko"
+VIAddVersionKey "LegalCopyright" "cocomokotoko"
+VIAddVersionKey "FileDescription" "LLM Hub installer"
+VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "ProductVersion" "${VERSION}.0"
 
 Name "LLM Hub"
 OutFile "dist\LLMHub-Setup.exe"

@@ -104,6 +104,19 @@ class UpdaterTests(unittest.TestCase):
             self.assertFalse(new.exists())
 
 
+class PublisherTests(unittest.TestCase):
+    def test_version_info_names_the_owner(self):
+        sys.path.insert(0, str(ROOT))
+        import make_version_info
+        tekst = make_version_info.tekst("1.14.1")
+        self.assertIn("StringStruct('CompanyName', 'cocomokotoko')", tekst)
+        self.assertIn("filevers=(1, 14, 1, 0)", tekst)
+
+    def test_installer_has_publisher_metadata(self):
+        nsi = (ROOT / "installer.nsi").read_text(encoding="utf-8")
+        self.assertIn('VIAddVersionKey "CompanyName" "cocomokotoko"', nsi)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_workflow_is_valid_yaml_with_all_systems(self):
         try:

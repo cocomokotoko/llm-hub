@@ -27,6 +27,23 @@ doet dat vóór de build) en de versie staat in `version.py`.
 Elke push bouwt GitHub Actions automatisch `LLMHub.exe` en publiceert die
 als release onder het Releases-tabblad. Dubbelklikken en klaar.
 
+## Uitgever en SmartScreen
+
+Windows toont "Onbekende uitgever" en de SmartScreen-waarschuwing bij elk programma
+dat niet digitaal is ondertekend. De naam van de uitgever kan alleen komen uit een
+**code-signing-certificaat** dat op jouw naam is uitgegeven door een erkende
+certificaatautoriteit (betaald, met identiteitscontrole). Zelf een certificaat maken
+helpt niet: alleen jouw pc vertrouwt het.
+
+De build is klaar om te ondertekenen zodra je er een hebt. Voeg in GitHub onder
+*Settings > Secrets and variables > Actions* twee secrets toe:
+`WINDOWS_CERT_PFX_BASE64` (het .pfx-bestand als base64) en `WINDOWS_CERT_PASSWORD`.
+Vanaf de volgende build worden `LLMHub.exe` en `LLMHub-Setup.exe` ondertekend en
+staat de uitgever erop. Een nieuw certificaat bouwt SmartScreen-reputatie nog op;
+een EV-certificaat of Azure Artifact Signing (voor wie daarvoor in aanmerking komt)
+is direct vertrouwd. Zonder certificaat staat `cocomokotoko` wel in de
+bestandseigenschappen (Details-tab), maar blijft de waarschuwing.
+
 ## Startscherms-UI
 
 - **Header** met titel, omschrijving en huidige versie

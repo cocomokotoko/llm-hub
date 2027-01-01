@@ -60,6 +60,8 @@ jobs:
       FORCE_CMAKE: "1"
       CMAKE_ARGS: ${{ matrix.cmake_args }}
       CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      # leeg zolang de eigenaar geen code-signing-certificaat heeft ingesteld
+      CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -103,18 +105,41 @@ jobs:
         run: |
           pip install --find-links wheelhouse -r requirements.txt pyinstaller
 
+      - name: Bestandseigenschappen (uitgever cocomokotoko, alleen Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        run: python make_version_info.py version_info.txt
+
       - name: Build ${{ matrix.asset }}
         shell: bash
         run: |
-          pyinstaller ${{ matrix.pyi_flags }} --collect-all llama_cpp \
+          EXTRA=""
+          if [ "${{ matrix.name }}" = "windows" ]; then EXTRA="--version-file version_info.txt"; fi
+          pyinstaller ${{ matrix.pyi_flags }} $EXTRA --collect-all llama_cpp \
             --hidden-import llama_cpp --name LLMHub gui.py
           mkdir -p release
           if [ "${{ matrix.name }}" = "windows" ]; then
-            cp dist/LLMHub.exe "release/${{ matrix.asset }}"
+            echo "copy later"
           else
             cp dist/LLMHub "release/${{ matrix.asset }}"
             chmod +x "release/${{ matrix.asset }}"
           fi
+
+      # Code-signing: alleen als de eigenaar een certificaat heeft ingesteld
+      # (secrets WINDOWS_CERT_PFX_BASE64 en WINDOWS_CERT_PASSWORD). Zonder
+      # certificaat blijft de uitgever "Onbekend" en toont Windows SmartScreen
+      # een waarschuwing. Zie README, sectie "Uitgever en SmartScreen".
+      - name: Onderteken LLMHub.exe (alleen met certificaat)
+        if: matrix.name == 'windows' && env.CERT_B64 != ''
+        shell: pwsh
+        env:
+          CERT_PW: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:CERT_B64))
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $signtool sign /f cert.pfx /p $env:CERT_PW /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "LLM Hub" dist\LLMHub.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool mislukt" }
+          Remove-Item cert.pfx
 
       # NSIS staat op de Windows-runner; alleen installeren als hij ontbreekt.
       - name: Build installer (alleen Windows)
@@ -126,7 +151,24 @@ jobs:
             choco install nsis -y --no-progress
           }
           & $nsis "/DVERSION=${{ steps.ver.outputs.VERSION }}" installer.nsi
-          Copy-Item dist\LLMHub-Setup.exe release\LLMHub-Setup.exe
+          Copy-Item dist\LLMHub.exe release\LLMHub.exe
+
+      - name: Onderteken installer (alleen met certificaat)
+        if: matrix.name == 'windows' && env.CERT_B64 != ''
+        shell: pwsh
+        env:
+          CERT_PW: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:CERT_B64))
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          & $signtool sign /f cert.pfx /p $env:CERT_PW /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "LLM Hub" dist\LLMHub-Setup.exe
+          if ($LASTEXITCODE -ne 0) { throw "signtool mislukt" }
+          Remove-Item cert.pfx
+
+      - name: Kopieer installer naar release
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: Copy-Item dist\LLMHub-Setup.exe release\LLMHub-Setup.exe
 
       - uses: actions/upload-artifact@v4
         with:
