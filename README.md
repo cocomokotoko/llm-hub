@@ -61,6 +61,17 @@ Naast GitHub koppelt de app (menu **Verbindingen > Alle verbindingen...**) met
 officiele Proton Mail Bridge op je eigen pc). De AI gebruikt ze als tools in het
 chatvenster. Gegevens staan alleen lokaal in `~/.llm_hub/connectors.json`.
 
+## Virtuele machines
+
+Menu **Model > Virtuele machines...** (of de knop onder Onderhoud) maakt, start en
+sluit virtuele machines af met het gratis **QEMU**, dat je apart installeert
+(Windows: `winget install SoftwareFreedomConservancy.QEMU`, macOS: `brew install qemu`,
+Linux: `sudo apt install qemu-system-x86 qemu-utils`). VM's staan in
+`~/.llm_hub/vms/`. Versnelling via KVM, HVF of WHPX, anders software-emulatie.
+Het netwerk is alleen uitgaand (NAT). De AI mag VM's maken, starten en netjes
+afsluiten (`vm_create`, `vm_start`, `vm_stop`, `vm_list`, `vm_status`), maar niet
+verwijderen; dat doe je zelf door de map van de VM te wissen.
+
 ## Uiterlijk en bediening
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),

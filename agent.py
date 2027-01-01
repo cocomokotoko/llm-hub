@@ -18,6 +18,7 @@ import json
 import connectors
 import db
 import services
+import vm
 
 SYSTEM_PROMPT = """You are a helpful assistant with a local memory database.
 You have FULL read/write access. Tools:
@@ -46,6 +47,9 @@ list or search result):
 - drive_list_files(), drive_search(text), drive_read_file(file_id): Google Drive
 - gmail_list_mail(), gmail_search_mail(text), gmail_read_mail(message_id): Gmail
 - proton_list_mail(), proton_search_mail(text), proton_read_mail(uid): Proton Mail
+Virtual machines (QEMU, needs QEMU installed; opens a QEMU window):
+- vm_list(), vm_status(name), vm_create(name, ram_mb, cpus, disk_gb, iso_path),
+  vm_start(name), vm_stop(name) (graceful shutdown). There is no delete tool.
 Call tools by replying with a single JSON line:
 {"tool": "sql", "args": {"query": "..."}}
 If a connector tool says GitHub is not connected, tell the user to use
@@ -136,7 +140,8 @@ def _service_tool(fn):
     return wrapped
 
 
-TOOLS_DOC.update({naam: _service_tool(fn) for naam, fn in services.TOOLS.items()})
+TOOLS_DOC.update({naam: _service_tool(fn)
+                  for naam, fn in {**services.TOOLS, **vm.TOOLS}.items()})
 
 
 def _run_sql(conn, query: str) -> str:

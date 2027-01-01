@@ -1,0 +1,181 @@
+"""Venster "Virtuele machines" (QEMU): maken, starten, afsluiten."""
+
+import threading
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+import theme
+import vm
+
+
+class VmWindow(tk.Toplevel):
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("Virtuele machines")
+        theme.window(self)
+        self.geometry(f"{theme.px(820)}x{theme.px(460)}")
+        self.minsize(theme.px(680), theme.px(360))
+        self._build()
+        self._vernieuw()
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<F5>", lambda e: self._vernieuw())
+
+    def _build(self):
+        bar = ttk.Frame(self, style="Bar.TFrame",
+                        padding=(theme.px(12), theme.px(9)))
+        bar.pack(fill=tk.X)
+        theme.icon_button(bar, "Nieuwe VM...", "plus", self.nieuw).pack(
+            side=tk.LEFT, padx=(0, 4))
+        for tekst, cmd in (("Starten", self.starten), ("Afsluiten", self.afsluiten),
+                           ("Geforceerd stoppen", self.forceer),
+                           ("ISO kiezen...", self.iso)):
+            ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
+                side=tk.LEFT, padx=(0, 4))
+        theme.icon_button(bar, "Verversen", "refresh", self._vernieuw).pack(
+            side=tk.RIGHT)
+        self.melding = ttk.Label(self, text="", style="Muted.TLabel",
+                                 padding=(theme.px(16), theme.px(8)),
+                                 wraplength=theme.px(760), justify="left")
+        self.melding.pack(fill=tk.X, side=tk.BOTTOM)
+        body = ttk.Frame(self, padding=theme.px(16))
+        body.pack(fill=tk.BOTH, expand=True)
+        kol = ("naam", "status", "ram", "cpu", "schijf")
+        self.tree = ttk.Treeview(body, columns=kol, show="headings",
+                                 selectmode="browse")
+        for k, t, w, a in (("naam", "Naam", 220, "w"), ("status", "Status", 110, "w"),
+                           ("ram", "RAM", 90, "e"), ("cpu", "CPU's", 70, "e"),
+                           ("schijf", "Schijf", 90, "e")):
+            self.tree.heading(k, text=t, anchor=a)
+            self.tree.column(k, width=theme.px(w), anchor=a)
+        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree.bind("<Double-1>", lambda e: self.starten())
+        self._tik()
+
+    def _tik(self):
+        """Status elke paar seconden bijwerken (stopt vanzelf bij sluiten)."""
+        self._vernieuw(stil=True)
+        theme.after(self, 4000, self._tik)
+
+    def _vernieuw(self, stil=False):
+        sel = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        for n in vm.list_vms():
+            try:
+                c = vm.load(n)
+            except Exception:
+                continue
+            self.tree.insert("", tk.END, iid=n, values=(
+                n, "draait" if vm.is_running(n) else "gestopt",
+                f"{c['ram_mb']} MB", c["cpus"], f"{c['disk_gb']} GB"))
+        if sel and self.tree.exists(sel[0]):
+            self.tree.selection_set(sel[0])
+        if not stil:
+            self.melding.config(
+                text="" if vm.qemu_available() else vm.INSTALL_HINT)
+
+    def _gekozen(self):
+        sel = self.tree.selection()
+        if not sel:
+            self.melding.config(text="Kies eerst een virtuele machine.")
+            return None
+        return sel[0]
+
+    def _bg(self, job):
+        self.melding.config(text="Bezig...")
+
+        def run():
+            try:
+                tekst = job()
+            except Exception as exc:
+                tekst = f"FOUT: {exc}"
+            q = getattr(self.master, "gui_q", None)
+            if q is not None:
+                q.put(self._klaar, tekst)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _klaar(self, tekst):
+        try:
+            self.melding.config(text=tekst)
+            self._vernieuw(stil=True)
+        except tk.TclError:
+            pass
+
+    def starten(self):
+        n = self._gekozen()
+        if n:
+            self._bg(lambda: vm.start(n))
+
+    def afsluiten(self):
+        n = self._gekozen()
+        if n:
+            self._bg(lambda: vm.stop(n))
+
+    def forceer(self):
+        n = self._gekozen()
+        if n and messagebox.askyesno(
+                "Geforceerd stoppen",
+                f"'{n}' meteen stoppen? Niet-opgeslagen werk in de VM gaat "
+                "verloren.", parent=self):
+            self._bg(lambda: vm.stop(n, force=True))
+
+    def iso(self):
+        n = self._gekozen()
+        if not n:
+            return
+        pad = filedialog.askopenfilename(
+            parent=self, title="Installatie-ISO kiezen",
+            filetypes=[("ISO-bestanden", "*.iso"), ("Alle bestanden", "*.*")])
+        if pad:
+            try:
+                vm.set_iso(n, pad)
+                self.melding.config(text="ISO gekoppeld; geldt bij de volgende start.")
+            except vm.VmError as exc:
+                self.melding.config(text=f"FOUT: {exc}")
+
+    def nieuw(self):
+        win = tk.Toplevel(self)
+        win.title("Nieuwe virtuele machine")
+        theme.window(win)
+        win.transient(self)
+        win.resizable(False, False)
+        f = ttk.Frame(win, padding=theme.px(18))
+        f.pack()
+        velden = {}
+        for r, (sl, lab, std) in enumerate((
+                ("naam", "Naam", ""), ("ram_mb", "Geheugen (MB)", "2048"),
+                ("cpus", "Processors", "2"), ("disk_gb", "Schijf (GB)", "20"),
+                ("iso", "Installatie-ISO (optioneel)", ""))):
+            ttk.Label(f, text=lab).grid(row=r * 2, column=0, sticky="w",
+                                        columnspan=2)
+            v = tk.StringVar(value=std)
+            velden[sl] = v
+            ttk.Entry(f, textvariable=v, width=40).grid(
+                row=r * 2 + 1, column=0, sticky="ew", pady=(2, theme.px(8)))
+        ttk.Button(f, text="Bladeren...", command=lambda: velden["iso"].set(
+            filedialog.askopenfilename(parent=win, filetypes=[
+                ("ISO-bestanden", "*.iso"), ("Alle bestanden", "*.*")])
+            or velden["iso"].get())).grid(row=9, column=1, padx=(6, 0))
+        fout = ttk.Label(f, text="", style="Danger.TLabel", wraplength=theme.px(360))
+        fout.grid(row=10, column=0, columnspan=2, sticky="w")
+
+        def maak():
+            try:
+                vm.create(velden["naam"].get(), velden["ram_mb"].get(),
+                          velden["cpus"].get(), velden["disk_gb"].get(),
+                          velden["iso"].get().strip())
+            except vm.VmError as exc:
+                fout.config(text=str(exc))
+                return
+            win.destroy()
+            self._vernieuw()
+            self.melding.config(text="VM gemaakt. Kies hem en klik op Starten.")
+        kn = ttk.Frame(f)
+        kn.grid(row=11, column=0, columnspan=2, sticky="e", pady=(theme.px(10), 0))
+        ttk.Button(kn, text="Annuleren", command=win.destroy).pack(side=tk.RIGHT)
+        ttk.Button(kn, text="Maken", style="Accent.TButton", command=maak).pack(
+            side=tk.RIGHT, padx=(0, 6))
+        win.bind("<Escape>", lambda e: win.destroy())
+
+
+def open_vms(master):
+    return VmWindow(master)

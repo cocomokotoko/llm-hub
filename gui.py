@@ -121,6 +121,7 @@ class LLMHubApp(tk.Tk):
         theme.menu_item(m, "Chatten met selectie", self.open_chat,
                         shown="Enter")
         theme.menu_item(m, "Studiefunctie openen", self.open_study, "T")
+        theme.menu_item(m, "Virtuele machines...", self.open_vms)
         m.add_separator()
         sub = tk.Menu(m, tearoff=False)
         theme.watch(sub, lambda: theme.style_menu(sub))
@@ -260,6 +261,8 @@ class LLMHubApp(tk.Tk):
 
         onderhoud = ttk.LabelFrame(parent, text="Onderhoud", padding=theme.px(10))
         onderhoud.pack(fill=tk.X, pady=(theme.px(10), 0))
+        ttk.Button(onderhoud, text="Virtuele machines...",
+                   command=self.open_vms).pack(anchor="w", pady=(0, 6))
         ttk.Button(onderhoud, text="Modellenmap openen",
                    command=self.open_models_dir).pack(anchor="w")
         ttk.Button(onderhoud, text="Op updates controleren",
@@ -559,6 +562,10 @@ class LLMHubApp(tk.Tk):
         def job():
             return connectors.set_github_token(token)
         self._run_bg(job, "GitHub verbinden", on_done=self._gh_pill)
+
+    def open_vms(self):
+        import vm_window
+        vm_window.open_vms(self)
 
     def open_connections(self):
         import connections_window

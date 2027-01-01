@@ -316,6 +316,24 @@ class WindowTests(TempDb, unittest.TestCase):
         finally:
             w.destroy()
 
+    def test_vm_window_lists_vms(self):
+        import vm
+        import vm_window
+        old = vm.VMS_DIR
+        vm.VMS_DIR = Path(self._tmp.name) / "vms"
+        d = vm.VMS_DIR / "demo"
+        d.mkdir(parents=True)
+        (d / "vm.json").write_text('{"name":"demo","ram_mb":512,"cpus":1,'
+                                   '"disk_gb":2,"iso":"","arch":"x86_64"}')
+        w = vm_window.VmWindow(self.root)
+        try:
+            w.update()
+            self.assertEqual(w.tree.get_children(), ("demo",))
+            self.assertEqual(w.tree.set("demo", "status"), "gestopt")
+        finally:
+            w.destroy()
+            vm.VMS_DIR = old
+
     def test_main_window_filters_and_sorts_models(self):
         import db
         import gui
