@@ -53,6 +53,14 @@ python main.py update               # auto-update check
 python main.py key create/list/revoke
 ```
 
+## Connectoren
+
+Naast GitHub koppelt de app (menu **Verbindingen > Alle verbindingen...**) met
+**Zoho Desk** (tickets lezen/zoeken, alleen prive-opmerkingen plaatsen),
+**Google Drive en Gmail** (alleen lezen) en **Proton Mail** (alleen lezen, via de
+officiele Proton Mail Bridge op je eigen pc). De AI gebruikt ze als tools in het
+chatvenster. Gegevens staan alleen lokaal in `~/.llm_hub/connectors.json`.
+
 ## Uiterlijk en bediening
 
 Licht of donker (menu **Beeld > Donkere modus**, onthouden voor de volgende keer),

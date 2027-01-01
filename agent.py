@@ -5,7 +5,8 @@ Runs a local GGUF model and gives it FULL ACCESS to the DB via tools
 ~/.llm_hub. De toollogica wordt gedeeld door de CLI (agent.chat_loop)
 en het chatvenster (chat_window.py).
 
-CONNECTORS: als GitHub is verbonden (connectors.py) krijgt de AIextra tools om repos te bekijken, bestanden te lezen en issues te
+CONNECTORS: als GitHub is verbonden (connectors.py) krijgt de AI
+extra tools om repos te bekijken, bestanden te lezen en issues te
 maken. V1.6.1-fix: de systeemprompt dwingt het model om JOUW account
 te gebruiken (het vulde vroeger placeholders in als 'your-username')
 en gh_list_repos heeft geen argumenten meer, dus placeholders zijn
@@ -16,6 +17,7 @@ import json
 
 import connectors
 import db
+import services
 
 SYSTEM_PROMPT = """You are a helpful assistant with a local memory database.
 You have FULL read/write access. Tools:
@@ -36,6 +38,14 @@ GitHub connector tools (work only if the user connected GitHub):
 - gh_list_issues(owner, repo): list open issues of a repo
 - gh_create_issue(owner, repo, title, body): create a new issue
 - gh_list_commits(owner, repo): list recent commits of a repo
+Other connector tools (work only if the user connected that service; all
+except zd_add_comment are read-only; never invent IDs - take them from a
+list or search result):
+- zd_list_tickets(), zd_search_tickets(text), zd_get_ticket(ticket_id):
+  Zoho Desk tickets; zd_add_comment(ticket_id, text): PRIVATE note only
+- drive_list_files(), drive_search(text), drive_read_file(file_id): Google Drive
+- gmail_list_mail(), gmail_search_mail(text), gmail_read_mail(message_id): Gmail
+- proton_list_mail(), proton_search_mail(text), proton_read_mail(uid): Proton Mail
 Call tools by replying with a single JSON line:
 {"tool": "sql", "args": {"query": "..."}}
 If a connector tool says GitHub is not connected, tell the user to use
@@ -115,6 +125,18 @@ TOOLS_DOC = {
     "gh_create_issue": _gh_checked(connectors.gh_create_issue, "gh_create_issue"),
     "gh_list_commits": _gh_checked(connectors.gh_list_commits, "gh_list_commits"),
 }
+
+
+def _service_tool(fn):
+    def wrapped(conn, a):
+        try:
+            return fn(**(a or {}))
+        except TypeError as exc:
+            return f"ERROR: verkeerde argumenten voor deze tool ({exc})."
+    return wrapped
+
+
+TOOLS_DOC.update({naam: _service_tool(fn) for naam, fn in services.TOOLS.items()})
 
 
 def _run_sql(conn, query: str) -> str:

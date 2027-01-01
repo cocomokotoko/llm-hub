@@ -132,6 +132,7 @@ class LLMHubApp(tk.Tk):
         m = menu("Verbindingen")
         theme.menu_item(m, "GitHub verbinden...", self.connect_github)
         theme.menu_item(m, "GitHub-status", self.github_status)
+        theme.menu_item(m, "Alle verbindingen...", self.open_connections)
         theme.menu_item(m, "API-sleutel aanmaken", self.make_key)
 
         m = menu("Beeld")
@@ -252,6 +253,8 @@ class LLMHubApp(tk.Tk):
             side=tk.LEFT)
         ttk.Button(rij, text="Status", command=self.github_status).pack(
             side=tk.LEFT, padx=6)
+        ttk.Button(verb, text="Alle verbindingen...",
+                   command=self.open_connections).pack(anchor="w", pady=(6, 0))
         ttk.Button(verb, text="API-sleutel aanmaken", command=self.make_key).pack(
             anchor="w", pady=(6, 0))
 
@@ -556,6 +559,10 @@ class LLMHubApp(tk.Tk):
         def job():
             return connectors.set_github_token(token)
         self._run_bg(job, "GitHub verbinden", on_done=self._gh_pill)
+
+    def open_connections(self):
+        import connections_window
+        connections_window.open_connections(self)
 
     def github_status(self):
         def job():

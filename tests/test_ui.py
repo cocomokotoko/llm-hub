@@ -303,6 +303,19 @@ class WindowTests(TempDb, unittest.TestCase):
         self.pump()
         self.assertEqual(self.root.cget("bg"), theme.LIGHT["bg"])
 
+    def test_connections_window_opens_and_switches(self):
+        import connections_window
+        w = connections_window.ConnectionsWindow(self.root)
+        try:
+            w.update()
+            self.assertEqual(w.naam, "github")
+            w.tree.selection_set("proton")
+            w.update()
+            self.assertEqual(w.naam, "proton")
+            self.assertEqual(w.vars["host"].get(), "127.0.0.1")
+        finally:
+            w.destroy()
+
     def test_main_window_filters_and_sorts_models(self):
         import db
         import gui
