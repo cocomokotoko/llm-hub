@@ -171,6 +171,22 @@ class LifecycleTests(Base):
             self.assertIn("QEMU is niet gevonden", vm.vm_start("demo"))
 
 
+class NoConsoleTests(Base):
+    def test_no_console_window_flags_on_windows(self):
+        with mock.patch.object(vm, "IS_WINDOWS", True):
+            self.assertEqual(vm._hidden(), {"creationflags": vm.NO_WINDOW})
+        with mock.patch.object(vm, "IS_WINDOWS", False):
+            self.assertEqual(vm._hidden(), {})
+
+    def test_status_check_does_not_spawn_processes(self):
+        self.fake_create("demo")
+        (vm.VMS_DIR / "demo" / "vm.pid").write_text(str(os.getpid()))
+        with mock.patch.object(vm.subprocess, "run", side_effect=AssertionError), \
+                mock.patch.object(vm.subprocess, "Popen", side_effect=AssertionError):
+            if os.name == "posix":
+                self.assertTrue(vm.is_running("demo"))
+
+
 class AiToolTests(unittest.TestCase):
     def test_registered_and_no_delete_tool(self):
         import agent

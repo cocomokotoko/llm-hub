@@ -196,7 +196,7 @@ def create(name, ram_mb=2048, cpus=2, disk_gb=20, iso_path="", windows11=False):
     try:
         subprocess.run([img, "create", "-f", "qcow2", str(d / "disk.qcow2"),
                         f"{w['disk_gb']}G"], check=True, capture_output=True,
-                       timeout=60)
+                       timeout=60, **_hidden())
     except Exception as exc:
         shutil.rmtree(d, ignore_errors=True)
         raise VmError(f"Schijf maken mislukt: {exc}") from None
@@ -277,16 +277,35 @@ def _pid(name: str):
         return None
 
 
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: geen zwart consolevenster op Windows
+
+
+def _hidden() -> dict:
+    """subprocess-opties die op Windows geen consolevenster openen."""
+    return {"creationflags": NO_WINDOW} if IS_WINDOWS else {}
+
+
+def _alive_windows(pid) -> bool:
+    """Draait proces pid nog? Via de Windows-API, zonder extra programma."""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    h = k32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(ctypes.c_void_p(h))
+
+
 def _alive(pid) -> bool:
     if not pid:
         return False
     if IS_WINDOWS:  # os.kill(pid, 0) zou hier het proces beeindigen
-        try:
-            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-                                 capture_output=True, text=True, timeout=10).stdout
-            return str(pid) in out
-        except Exception:
-            return False
+        return _alive_windows(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -333,7 +352,8 @@ def start(name: str) -> str:
     kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
           "stdin": subprocess.DEVNULL}
     if IS_WINDOWS:
-        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED | NEW_GROUP
+        # eigen procesgroep, en geen consolevenster (QEMU tekent zelf zijn venster)
+        kw["creationflags"] = NO_WINDOW | 0x00000200
     else:
         kw["start_new_session"] = True
     proc = subprocess.Popen(cmd, **kw)

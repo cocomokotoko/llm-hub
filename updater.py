@@ -177,7 +177,8 @@ def _run_setup_installer(setup_path: Path) -> None:
     subprocess.Popen(
         ["powershell", "-NoProfile", "-Command",
          f"Start-Process -FilePath '{setup_path}' -Verb RunAs"],
-        close_fds=True)
+        close_fds=True,
+        creationflags=0x08000000 if IS_WINDOWS else 0)  # geen consolevenster
 
 
 def _install_update(dest_new: Path) -> str:
