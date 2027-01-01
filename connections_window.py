@@ -95,9 +95,25 @@ class ConnectionsWindow(tk.Toplevel):
                       width=48).grid(row=r + 1, column=0, sticky="ew",
                                      pady=(2, theme.px(8)))
             r += 2
+        if self.naam == "zoho":
+            zb = ttk.Frame(self.form)
+            zb.grid(row=r, column=0, sticky="w", pady=(0, theme.px(10)))
+            ttk.Button(zb, text="Koppelen via browser", style="Accent.TButton",
+                       command=self.zoho_browser).pack(side=tk.LEFT)
+            ttk.Button(zb, text="Zoho API Console openen",
+                       command=self.zoho_console).pack(side=tk.LEFT, padx=6)
+            ttk.Label(self.form, text=(
+                "Maak in de API Console een 'Server-based Application' met "
+                f"redirect-URI {services.zoho_redirect_uri()}, vul hierboven "
+                "alleen datacenter, client-ID en client-secret in en klik op "
+                "Koppelen via browser. Refresh-token en organisatie-ID worden "
+                "dan vanzelf ingevuld."), style="Muted.TLabel",
+                wraplength=theme.px(440), justify="left").grid(
+                row=r + 1, column=0, sticky="w", pady=(0, theme.px(10)))
+            r += 2
         knoppen = ttk.Frame(self.form)
         knoppen.grid(row=r, column=0, sticky="w", pady=(theme.px(6), 0))
-        ttk.Button(knoppen, text="Opslaan en testen", style="Accent.TButton",
+        ttk.Button(knoppen, text="Opslaan en testen", style="Accent.TButton" if self.naam != "zoho" else "TButton",
                    command=self.opslaan).pack(side=tk.LEFT)
         ttk.Button(knoppen, text="Testen", command=self.testen).pack(
             side=tk.LEFT, padx=6)
@@ -108,9 +124,9 @@ class ConnectionsWindow(tk.Toplevel):
     def _waarden(self):
         return {k: v.get() for k, v in self.vars.items()}
 
-    def _bg(self, job):
+    def _bg(self, job, bericht="Bezig..."):
         naam = self.naam
-        self.melding.config(text="Bezig...")
+        self.melding.config(text=bericht)
 
         def run():
             try:
@@ -136,6 +152,28 @@ class ConnectionsWindow(tk.Toplevel):
             return
         services.set_service(naam, w)
         self._bg(lambda: services.test(naam))
+
+    def zoho_console(self):
+        import webbrowser
+        webbrowser.open(services.zoho_console_url(self.vars["dc"].get().strip()))
+
+    def zoho_browser(self):
+        w = self._waarden()
+
+        def job():
+            tekst = services.zoho_connect(w)
+            self.master.gui_q.put(self._velden_vullen)
+            return tekst
+        self._bg(job, "Browser geopend - geef daar toestemming (je hebt 4 minuten)...")
+
+    def _velden_vullen(self):
+        try:
+            if self.naam == "zoho":
+                for k, v in services.get_service("zoho").items():
+                    if k in self.vars:
+                        self.vars[k].set(v)
+        except tk.TclError:
+            pass
 
     def testen(self):
         naam = self.naam

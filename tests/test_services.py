@@ -87,6 +87,60 @@ class ZohoTests(Base):
         self.assertIn("niet verbonden", services.zd_list_tickets())
 
 
+class ZohoBrowserTests(Base):
+    def run_flow(self, callback_query, antwoorden):
+        import threading
+        import urllib.parse
+        import urllib.request
+        urls = []
+
+        def open_url(url):
+            urls.append(url)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            uri = q["redirect_uri"][0]
+            extra = callback_query(q["state"][0])
+            threading.Thread(target=lambda: urllib.request.urlopen(
+                uri + "?" + extra, timeout=10).read(), daemon=True).start()
+
+        def _http(method, url, headers=None, form=None, payload=None):
+            for deel, antw in antwoorden.items():
+                if deel in url:
+                    return json.dumps(antw)
+            raise AssertionError(url)
+        with mock.patch.object(services, "_http", _http):
+            uit = services.zoho_connect(
+                {"dc": "eu", "client_id": "cid", "client_secret": "sec"},
+                open_url=open_url, port=0, timeout=10)
+        return uit, urls
+
+    def test_full_flow_saves_everything(self):
+        uit, urls = self.run_flow(
+            lambda st: f"code=abc&state={st}",
+            {"oauth/v2/token": {"access_token": "A", "refresh_token": "R"},
+             "/organizations": {"data": [{"id": 77, "companyName": "Acme"}]}})
+        self.assertIn("Acme", uit)
+        self.assertTrue(urls[0].startswith("https://accounts.zoho.eu/oauth/v2/auth?"))
+        cfg = services.get_service("zoho")
+        self.assertEqual((cfg["org_id"], cfg["refresh_token"], cfg["dc"]),
+                         ("77", "R", "eu"))
+        self.assertTrue(services.is_connected("zoho"))
+
+    def test_wrong_state_and_denied_are_rejected(self):
+        with self.assertRaises(RuntimeError):
+            self.run_flow(lambda st: "code=abc&state=fout", {})
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_flow(lambda st: f"error=access_denied&state={st}", {})
+        self.assertIn("geweigerd", str(ctx.exception))
+        self.assertFalse(services.is_connected("zoho"))
+
+    def test_needs_client_credentials_and_valid_dc(self):
+        with self.assertRaises(RuntimeError):
+            services.zoho_connect({"dc": "eu"}, open_url=lambda u: None)
+        with self.assertRaises(RuntimeError):
+            services.zoho_connect({"dc": "x.evil", "client_id": "a",
+                                   "client_secret": "b"}, open_url=lambda u: None)
+
+
 class GoogleTests(Base):
     def test_query_escaping_and_gmail_body(self):
         self.assertEqual(services._q("it's \\"), "it\\'s \\\\")

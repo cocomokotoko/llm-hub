@@ -15,9 +15,11 @@ import base64
 import email
 import email.header
 import email.policy
+import http.server
 import imaplib
 import json
 import re
+import secrets
 import ssl
 import time
 import urllib.error
@@ -35,11 +37,9 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 SERVICES = {
     "zoho": {
         "titel": "Zoho Desk",
-        "help": ("Maak in de Zoho API Console (api-console.zoho.eu/.com) een "
-                 "'Self Client' met scope Desk.tickets.ALL, Desk.basic.READ en "
-                 "Desk.search.READ, genereer een code en ruil die in voor een "
-                 "refresh-token. Het organisatie-ID staat in Zoho Desk onder "
-                 "Setup > Developer Space > API."),
+        "help": ("Koppel met een klik: de app opent Zoho in je browser en jij "
+                 "geeft daar toestemming. Eenmalig heb je een client-ID en "
+                 "client-secret nodig uit de Zoho API Console."),
         "velden": [
             ("dc", "Datacenter (com, eu, in, com.au, jp, ca, sa)", False, "com"),
             ("org_id", "Organisatie-ID", False, ""),
@@ -251,6 +251,124 @@ def zd_add_comment(ticket_id: str, text: str) -> str:
     _zoho(f"/tickets/{tid}/comments", "POST",
           {"content": str(text), "isPublic": False})
     return f"Prive-opmerking geplaatst op ticket {tid}."
+
+
+ZOHO_SCOPES = "Desk.tickets.ALL,Desk.basic.READ,Desk.search.READ"
+ZOHO_REDIRECT_PORT = 8765  # vast, zodat de redirect-URI in Zoho te registreren is
+
+
+def zoho_redirect_uri(port: int = ZOHO_REDIRECT_PORT) -> str:
+    return f"http://127.0.0.1:{port}/callback"
+
+
+def zoho_console_url(dc: str = "com") -> str:
+    if dc not in ZOHO_DCS:
+        dc = "com"
+    return f"https://api-console.zoho.{dc}/"
+
+
+def zoho_auth_url(dc, client_id, redirect_uri, state) -> str:
+    if dc not in ZOHO_DCS:
+        raise RuntimeError(f"Onbekend datacenter '{dc}'.")
+    q = urllib.parse.urlencode({
+        "response_type": "code", "client_id": client_id,
+        "scope": ZOHO_SCOPES, "redirect_uri": redirect_uri,
+        "access_type": "offline", "prompt": "consent", "state": state})
+    return f"https://accounts.zoho.{dc}/oauth/v2/auth?{q}"
+
+
+def _wait_for_code(port: int, state: str, timeout: float, on_ready):
+    """Luister even op 127.0.0.1 tot de browser terugkomt met ?code=..."""
+    uitkomst = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            if urllib.parse.urlparse(self.path).path != "/callback":
+                self.send_response(404)
+                self.end_headers()
+                return
+            if q.get("state", [""])[0] != state:
+                uitkomst["fout"] = "Onjuiste terugkeer (state komt niet overeen)."
+            elif "error" in q:
+                uitkomst["fout"] = f"Toestemming geweigerd ({q['error'][0]})."
+            elif "code" in q:
+                uitkomst["code"] = q["code"][0]
+            else:
+                uitkomst["fout"] = "Geen code ontvangen."
+            tekst = ("Klaar - je kunt dit tabblad sluiten en teruggaan naar LLM Hub."
+                     if "code" in uitkomst else "Koppelen mislukt: "
+                     + uitkomst.get("fout", ""))
+            body = f"<!doctype html><meta charset=utf-8><title>LLM Hub</title><p>{tekst}</p>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body.encode("utf-8"))
+
+        def log_message(self, *a):
+            pass
+
+    try:
+        server = http.server.HTTPServer(("127.0.0.1", port), Handler)
+    except OSError as exc:
+        raise RuntimeError(f"Poort {port} is bezet ({exc}). Sluit het programma "
+                           "dat hem gebruikt en probeer opnieuw.") from None
+    with server:
+        server.timeout = 0.5
+        echte_poort = server.server_address[1]
+        on_ready(echte_poort)
+        eind = time.time() + timeout
+        while not uitkomst and time.time() < eind:
+            server.handle_request()
+    if "fout" in uitkomst:
+        raise RuntimeError(uitkomst["fout"])
+    if "code" not in uitkomst:
+        raise RuntimeError("Geen reactie van de browser (tijd verstreken).")
+    return uitkomst["code"], echte_poort
+
+
+def zoho_connect(waarden: dict, open_url=None, port: int = ZOHO_REDIRECT_PORT,
+                 timeout: float = 240) -> str:
+    """Koppel Zoho Desk via de browser (OAuth). Sla het resultaat lokaal op.
+
+    Nodig: datacenter, client-ID en client-secret van een 'Server-based
+    Application' in de Zoho API Console met redirect-URI
+    http://127.0.0.1:8765/callback. Refresh-token en organisatie-ID worden
+    automatisch opgehaald.
+    """
+    if open_url is None:
+        import webbrowser
+        open_url = webbrowser.open
+    dc = (waarden.get("dc") or "com").strip()
+    cid = (waarden.get("client_id") or "").strip()
+    secret = (waarden.get("client_secret") or "").strip()
+    if dc not in ZOHO_DCS:
+        raise RuntimeError(f"Onbekend datacenter '{dc}'.")
+    if not cid or not secret:
+        raise RuntimeError("Vul eerst client-ID en client-secret in "
+                           "(uit de Zoho API Console).")
+    state = secrets.token_urlsafe(16)
+
+    def klaar(echte_poort):
+        open_url(zoho_auth_url(dc, cid, zoho_redirect_uri(echte_poort), state))
+
+    code, echte_poort = _wait_for_code(port, state, timeout, klaar)
+    data = _json("POST", f"https://accounts.zoho.{dc}/oauth/v2/token", form={
+        "grant_type": "authorization_code", "code": code, "client_id": cid,
+        "client_secret": secret, "redirect_uri": zoho_redirect_uri(echte_poort)})
+    if "refresh_token" not in data:
+        raise RuntimeError("Zoho gaf geen refresh-token terug: "
+                           f"{data.get('error', 'onbekende fout')}.")
+    orgs = _json("GET", f"https://desk.zoho.{dc}/api/v1/organizations",
+                 headers={"Authorization": f"Zoho-oauthtoken {data['access_token']}"})
+    lijst = orgs.get("data") or []
+    if not lijst:
+        raise RuntimeError("Gekoppeld, maar geen Zoho Desk-organisatie gevonden.")
+    set_service("zoho", {"dc": dc, "org_id": str(lijst[0]["id"]),
+                         "client_id": cid, "client_secret": secret,
+                         "refresh_token": data["refresh_token"]})
+    return (f"Zoho Desk gekoppeld aan organisatie "
+            f"{lijst[0].get('companyName') or lijst[0]['id']}.")
 
 
 # ---------------------------------------------------------------- Google
