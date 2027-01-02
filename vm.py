@@ -29,6 +29,8 @@ from pathlib import Path
 
 VMS_DIR = Path.home() / ".llm_hub" / "vms"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+AUTOSAVE_TAG = "autosave"
+AUTOSAVE_MINUTES = 15
 LIMITS = {"ram_mb": (256, 65536), "cpus": (1, 32), "disk_gb": (1, 1024)}
 IS_WINDOWS = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
@@ -254,6 +256,14 @@ def set_fullscreen(name: str, aan: bool) -> None:
     _set_flag(name, "fullscreen", aan)
 
 
+def set_autosave(name: str, aan: bool) -> None:
+    _set_flag(name, "autosave", aan)
+
+
+def set_mouse_capture(name: str, aan: bool) -> None:
+    _set_flag(name, "mouse_capture", aan)
+
+
 def set_install_llmhub(name: str, aan: bool) -> None:
     """LLM Hub automatisch in Windows installeren (zet de Windows 11-modus aan)."""
     if aan:
@@ -285,7 +295,7 @@ def set_windows11(name: str, aan: bool) -> None:
 
 def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int,
                   plat: str = None, arch: str = None, firmware: str = None,
-                  unattend_dir=None, uefi=None):
+                  unattend_dir=None, uefi=None, gtk=False, loadvm=None):
     """De QEMU-opdracht voor een VM. Puur (geen bestanden/processen)."""
     plat = plat or sys.platform
     arch = arch or cfg.get("arch") or host_arch()
@@ -318,10 +328,21 @@ def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int
                 "-vga", "std" if cfg.get("windows11") else "virtio"]
     if cfg.get("fullscreen"):
         cmd += ["-full-screen"]
+    capture = cfg.get("mouse_capture", True)
+    if capture:
+        # muis wordt bij aanwijzen vastgelegd in het VM-venster (vrijgeven: Ctrl+Alt+G)
+        if gtk and not plat == "darwin":
+            cmd += ["-display", "gtk,grab-on-hover=on"]
+    else:
+        # absolute aanwijzer: de muis loopt naadloos tussen pc en VM, zonder vastleggen
+        cmd += ["-device", "qemu-xhci,id=xhci_tablet",
+                "-device", "usb-tablet,bus=xhci_tablet.0"]
+    if loadvm:
+        cmd += ["-loadvm", loadvm]
     if cfg.get("windows11") and arch == "x86_64":
         if uefi:  # (code, vars-kopie van deze VM)
             cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={_qpath(uefi[0])}",
-                    "-drive", f"if=pflash,format=raw,file={_qpath(uefi[1])}"]
+                    "-drive", f"if=pflash,format=qcow2,file={_qpath(uefi[1])}"]
         if unattend_dir:  # Setup vindt autounattend.xml op dit virtuele USB-station
             cmd += ["-drive", f"file=fat:ro:{_qpath(unattend_dir)},format=raw,"
                               "if=none,id=unatt,readonly=on",
@@ -389,7 +410,129 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def start(name: str) -> str:
+def host_ram_mb():
+    """Geheugen van deze pc in MB, of None als dat niet te bepalen is."""
+    try:
+        if IS_WINDOWS:
+            import ctypes
+
+            class Mem(ctypes.Structure):
+                _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                            ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
+                            ("a", ctypes.c_ulonglong), ("b", ctypes.c_ulonglong),
+                            ("c", ctypes.c_ulonglong), ("d", ctypes.c_ulonglong),
+                            ("e", ctypes.c_ulonglong)]
+            m = Mem()
+            m.l = ctypes.sizeof(Mem)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return int(m.total // (1024 * 1024))
+        return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+                   // (1024 * 1024))
+    except Exception:
+        return None
+
+
+def ram_warning(name: str, ram_mb: int) -> str:
+    """Waarschuwing als alle draaiende VM's samen te veel geheugen vragen."""
+    totaal = host_ram_mb()
+    if not totaal:
+        return ""
+    bezet = ram_mb
+    for n in list_vms():
+        if n != name and is_running(n):
+            try:
+                bezet += load(n)["ram_mb"]
+            except Exception:
+                pass
+    if bezet > totaal * 0.75:
+        return (f" LET OP: de draaiende VM's vragen samen {bezet} MB van de "
+                f"{totaal} MB in deze pc; dat kan alles traag maken.")
+    return ""
+
+
+def _has_gtk(qemu: str) -> bool:
+    try:
+        uit = subprocess.run([qemu, "-display", "help"], capture_output=True,
+                             text=True, timeout=10, **_hidden())
+        return "gtk" in (uit.stdout + uit.stderr)
+    except Exception:
+        return False
+
+
+def has_autosave(name: str) -> bool:
+    img = find_tool("qemu-img")
+    if not img:
+        return False
+    try:
+        uit = subprocess.run([img, "snapshot", "-l", str(vm_dir(name) / "disk.qcow2")],
+                             capture_output=True, text=True, timeout=30, **_hidden())
+        return AUTOSAVE_TAG in uit.stdout.split()
+    except Exception:
+        return False
+
+
+def _ensure_qcow2_vars(d: Path, template: str) -> Path:
+    """UEFI-variabelen als qcow2, zodat snapshots (autosave) kunnen werken."""
+    q = d / "uefi_vars.qcow2"
+    if q.is_file():
+        return q
+    raw = d / "uefi_vars.fd"
+    bron = raw if raw.is_file() else Path(template)  # bestaande VM: boot-items behouden
+    img = find_tool("qemu-img")
+    if not img:
+        raise VmError(INSTALL_HINT)
+    subprocess.run([img, "convert", "-f", "raw", "-O", "qcow2", str(bron), str(q)],
+                   check=True, capture_output=True, timeout=60, **_hidden())
+    return q
+
+
+def _hmp(port: int, regel: str, timeout: float = 300) -> str:
+    """Stuur een monitor-opdracht (bijv. savevm) en geef de uitvoer terug."""
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+        f = s.makefile("rw", encoding="utf-8", newline="\n")
+        f.readline()
+        f.write(json.dumps({"execute": "qmp_capabilities"}) + "\n")
+        f.flush()
+        f.readline()
+        f.write(json.dumps({"execute": "human-monitor-command",
+                            "arguments": {"command-line": regel}}) + "\n")
+        f.flush()
+        antwoord = json.loads(f.readline() or "{}")
+    if "error" in antwoord:
+        return antwoord["error"].get("desc", "fout")
+    return str(antwoord.get("return", "")).strip()
+
+
+def _autosave_loop(name: str, port: int, minuten: int):
+    fouten = 0
+    while is_running(name) and fouten < 3:
+        for _ in range(minuten * 60):
+            if not is_running(name):
+                return
+            time.sleep(1)
+        try:
+            uit = _hmp(port, f"savevm {AUTOSAVE_TAG}")
+        except Exception as exc:
+            uit = str(exc)
+        log = vm_dir(name) / "autosave.log"
+        try:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} "
+                        f"{'OK' if not uit else uit}\n")
+        except OSError:
+            pass
+        fouten = fouten + 1 if uit else 0
+
+
+def start_autosave(name: str, port: int):
+    import threading
+    t = threading.Thread(target=_autosave_loop,
+                         args=(name, port, AUTOSAVE_MINUTES), daemon=True)
+    t.start()
+    return t
+
+
+def start(name: str, restore: bool = False) -> str:
     cfg = load(name)
     if is_running(name):
         return f"VM '{name}' draait al."
@@ -419,13 +562,15 @@ def start(name: str) -> str:
             doel.unlink()
         gevonden = _find_uefi_x86()
         if gevonden:
-            vars_kopie = d / "uefi_vars.fd"
-            if not vars_kopie.is_file():
-                shutil.copyfile(gevonden[1], vars_kopie)
-            uefi = (gevonden[0], str(vars_kopie))
+            uefi = (gevonden[0], str(_ensure_qcow2_vars(d, gevonden[1])))
+    loadvm = None
+    if restore:
+        if not has_autosave(name):
+            raise VmError("Er is nog geen autosave voor deze VM.")
+        loadvm = AUTOSAVE_TAG
     cmd = build_command(cfg, qemu, d / "disk.qcow2", d / "vm.pid", port,
                         firmware=_firmware_aarch64(), unattend_dir=unattend,
-                        uefi=uefi)
+                        uefi=uefi, gtk=_has_gtk(qemu), loadvm=loadvm)
     (d / "qmp.port").write_text(str(port))
     kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
           "stdin": subprocess.DEVNULL}
@@ -444,6 +589,13 @@ def start(name: str) -> str:
         if _pid(name):
             break
     tip = ""
+    if cfg.get("autosave", True):
+        start_autosave(name, port)
+        tip += (f" Autosave: elke {AUTOSAVE_MINUTES} minuten wordt de VM-toestand "
+                "bewaard (de VM staat dan heel even stil).")
+    if cfg.get("mouse_capture", True):
+        tip += " De muis wordt vastgelegd in de VM; vrijgeven met Ctrl+Alt+G."
+    tip += ram_warning(name, cfg["ram_mb"])
     if cfg.get("windows11"):
         tip = (" Windows 11-modus staat aan. Blokkeert Setup toch op TPM/Secure "
                "Boot: klik in het VM-scherm, druk Shift+F10 en typ de twee "
@@ -556,7 +708,9 @@ def status(name: str) -> str:
             + (f", ISO: {Path(cfg['iso']).name}" if cfg.get("iso") else "")
             + (", Windows 11-modus" if cfg.get("windows11") else "")
             + (", volledig scherm" if cfg.get("fullscreen") else "")
-            + (", installeert LLM Hub" if cfg.get("install_llmhub") else ""))
+            + (", installeert LLM Hub" if cfg.get("install_llmhub") else "")
+            + (", autosave" if cfg.get("autosave", True) else "")
+            + (", muis vastgelegd" if cfg.get("mouse_capture", True) else ""))
 
 
 # ---------------------------------------------------------------- AI-tools

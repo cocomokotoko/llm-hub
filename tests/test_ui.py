@@ -332,7 +332,7 @@ class WindowTests(TempDb, unittest.TestCase):
         try:
             w.update()
             self.assertEqual(w.tree.get_children(), ("demo",))
-            self.assertEqual(w.tree.set("demo", "status"), "gestopt")
+            self.assertTrue(w.tree.set("demo", "status").startswith("gestopt"))
         finally:
             w.destroy()
             vm.VMS_DIR = old

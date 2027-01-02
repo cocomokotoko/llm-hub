@@ -268,6 +268,103 @@ class NewFeatureTests(Base):
             vm.delete("../x")
 
 
+class AutosaveMouseTests(Base):
+    cfg = {"name": "d", "ram_mb": 1024, "cpus": 2, "disk_gb": 10, "iso": ""}
+
+    def cmd(self, **kw):
+        cfg = dict(self.cfg, **kw.pop("cfg", {}))
+        return vm.build_command(cfg, "q", Path("d"), Path("p"), 1, plat=kw.pop(
+            "plat", "linux"), arch="x86_64", **kw)
+
+    def test_mouse_captured_by_default_on_gtk(self):
+        c = self.cmd(gtk=True)
+        self.assertIn("gtk,grab-on-hover=on", c)
+        self.assertNotIn("usb-tablet,bus=xhci_tablet.0", c)
+
+    def test_no_gtk_no_display_option(self):
+        self.assertNotIn("-display", self.cmd(gtk=False))
+        self.assertNotIn("-display", self.cmd(gtk=True, plat="darwin"))
+
+    def test_capture_off_uses_absolute_tablet(self):
+        c = self.cmd(cfg={"mouse_capture": False}, gtk=True)
+        self.assertIn("usb-tablet,bus=xhci_tablet.0", c)
+        self.assertNotIn("-display", c)
+
+    def test_loadvm_and_uefi_vars_are_qcow2(self):
+        c = self.cmd(cfg={"windows11": True}, loadvm="autosave",
+                     uefi=("/c.fd", "/v.qcow2"))
+        self.assertEqual(c[c.index("-loadvm") + 1], "autosave")
+        self.assertIn("if=pflash,format=qcow2,file=/v.qcow2", " ".join(c))
+
+    def test_setters_and_status_defaults(self):
+        self.fake_create("a")
+        self.assertIn("autosave", vm.status("a"))
+        self.assertIn("muis vastgelegd", vm.status("a"))
+        vm.set_autosave("a", False)
+        vm.set_mouse_capture("a", False)
+        s = vm.status("a")
+        self.assertNotIn("autosave", s)
+        self.assertNotIn("muis", s)
+
+    def test_hmp_against_fake_server(self):
+        import json
+        import socket
+        import threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        ontvangen = []
+
+        def serve():
+            c, _ = srv.accept()
+            f = c.makefile("rw", encoding="utf-8", newline="\n")
+            f.write('{"QMP": {}}\n')
+            f.flush()
+            for regel in f:
+                ontvangen.append(json.loads(regel))
+                f.write('{"return": ""}\n')
+                f.flush()
+        threading.Thread(target=serve, daemon=True).start()
+        self.assertEqual(vm._hmp(srv.getsockname()[1], "savevm autosave", 5), "")
+        srv.close()
+        self.assertEqual(ontvangen[1]["arguments"]["command-line"], "savevm autosave")
+
+    def test_restore_without_autosave_is_refused(self):
+        self.fake_create("a")
+        with mock.patch.object(vm, "find_tool", return_value="/bin/q"), \
+                mock.patch.object(vm, "has_autosave", return_value=False):
+            with self.assertRaises(vm.VmError):
+                vm.start("a", restore=True)
+
+    def test_several_vms_can_run_at_once_and_ram_is_checked(self):
+        for n in ("a", "b"):
+            self.fake_create(n, ram_mb=4096)
+        with mock.patch.object(vm, "is_running", lambda n: n == "a"), \
+                mock.patch.object(vm, "host_ram_mb", return_value=8192):
+            self.assertIn("LET OP", vm.ram_warning("b", 4096))
+        with mock.patch.object(vm, "is_running", lambda n: n == "a"), \
+                mock.patch.object(vm, "host_ram_mb", return_value=65536):
+            self.assertEqual(vm.ram_warning("b", 4096), "")
+
+    def test_start_does_not_block_on_other_vms_running(self):
+        self.fake_create("a")
+        self.fake_create("b")
+        d = vm.vm_dir("b")
+
+        class P:
+            def __init__(s, cmd, **k):
+                (d / "vm.pid").write_text("4243")
+
+            def poll(s):
+                return None
+        with mock.patch.object(vm, "find_tool", return_value="/bin/q"), \
+                mock.patch.object(vm, "_has_gtk", return_value=False), \
+                mock.patch.object(vm, "start_autosave"), \
+                mock.patch.object(vm.subprocess, "Popen", P):
+            (vm.vm_dir("a") / "vm.pid").write_text(str(os.getpid()))
+            self.assertIn("gestart", vm.start("b"))
+
+
 class BypassKeysTests(unittest.TestCase):
     def test_keys_for_letters_symbols_and_case(self):
         self.assertEqual(vm.keys_for("a-B"), [["a"], ["minus"], ["shift", "b"]])

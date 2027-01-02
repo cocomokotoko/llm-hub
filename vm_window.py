@@ -13,7 +13,7 @@ class VmWindow(tk.Toplevel):
         super().__init__(master)
         self.title("Virtuele machines")
         theme.window(self)
-        self.geometry(f"{theme.px(980)}x{theme.px(480)}")
+        self.geometry(f"{theme.px(980)}x{theme.px(520)}")
         self.minsize(theme.px(760), theme.px(380))
         self._build()
         self._vernieuw()
@@ -43,6 +43,15 @@ class VmWindow(tk.Toplevel):
                            ("Volledig scherm", self.volledig),
                            ("LLM Hub automatisch installeren", self.auto_install)):
             ttk.Button(bar2, text=tekst, style="Bar.TButton", command=cmd).pack(
+                side=tk.LEFT, padx=(0, 4))
+        bar2.configure(padding=(theme.px(12), theme.px(4), theme.px(12), 0))
+        bar3 = ttk.Frame(self, style="Bar.TFrame",
+                         padding=(theme.px(12), theme.px(4), theme.px(12), theme.px(9)))
+        bar3.pack(fill=tk.X)
+        for tekst, cmd in (("Autosave", self.autosave),
+                           ("Muis vastleggen", self.muis),
+                           ("Starten vanaf autosave", self.start_autosave)):
+            ttk.Button(bar3, text=tekst, style="Bar.TButton", command=cmd).pack(
                 side=tk.LEFT, padx=(0, 4))
         self.melding = ttk.Label(self, text="", style="Muted.TLabel",
                                  padding=(theme.px(16), theme.px(8)),
@@ -79,7 +88,8 @@ class VmWindow(tk.Toplevel):
                 n, ("draait" if vm.is_running(n) else "gestopt")
                 + (" (Win 11)" if c.get("windows11") else "")
                 + (" +LLM Hub" if c.get("install_llmhub") else "")
-                + (" +vol" if c.get("fullscreen") else ""),
+                + (" +vol" if c.get("fullscreen") else "")
+                + (" +auto" if c.get("autosave", True) else ""),
                 f"{c['ram_mb']} MB", c["cpus"], f"{c['disk_gb']} GB"))
         if sel and self.tree.exists(sel[0]):
             self.tree.selection_set(sel[0])
@@ -166,11 +176,11 @@ class VmWindow(tk.Toplevel):
             self.melding.config(text=f"FOUT: {exc}")
         self._vernieuw(stil=True)
 
-    def _wissel(self, sleutel, setter, aan_tekst, uit_tekst):
+    def _wissel(self, sleutel, setter, aan_tekst, uit_tekst, standaard=False):
         n = self._gekozen()
         if not n:
             return
-        nu = not vm.load(n).get(sleutel)
+        nu = not vm.load(n).get(sleutel, standaard)
         try:
             setter(n, nu)
         except vm.VmError as exc:
@@ -178,6 +188,26 @@ class VmWindow(tk.Toplevel):
             return
         self.melding.config(text=aan_tekst if nu else uit_tekst)
         self._vernieuw(stil=True)
+
+    def autosave(self):
+        self._wissel("autosave", vm.set_autosave,
+                     f"Autosave AAN: zolang de VM draait wordt elke {vm.AUTOSAVE_MINUTES} "
+                     "minuten de toestand bewaard (de VM staat dan heel even stil). "
+                     "Geldt vanaf de volgende start.",
+                     "Autosave uit.", standaard=True)
+
+    def muis(self):
+        self._wissel("mouse_capture", vm.set_mouse_capture,
+                     "Muis vastleggen AAN: de muis blijft in het VM-venster tot je "
+                     "Ctrl+Alt+G drukt. Geldt vanaf de volgende start.",
+                     "Muis vastleggen uit: de muis loopt vrij tussen pc en VM "
+                     "(aanwijzer zonder vastleggen). Geldt vanaf de volgende start.",
+                     standaard=True)
+
+    def start_autosave(self):
+        n = self._gekozen()
+        if n:
+            self._bg(lambda: vm.start(n, restore=True))
 
     def volledig(self):
         self._wissel("fullscreen", vm.set_fullscreen,

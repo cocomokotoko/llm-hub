@@ -90,6 +90,15 @@ afsluiten (`vm_create`, `vm_start`, `vm_stop`, `vm_list`, `vm_status`), maar nie
 verwijderen; dat doe jij zelf met de knop **Verwijderen...** in het VM-venster (met bevestiging;
 een draaiende VM kan niet verwijderd worden).
 
+**Autosave, meerdere VM's en de muis:** *Autosave* staat standaard aan: zolang een VM draait
+bewaart de app elke 15 minuten zijn toestand (een snapshot met de naam `autosave`; de VM staat
+dan even stil en de schijf groeit mee). *Starten vanaf autosave* zet de VM terug op dat
+moment. Je kunt meerdere VM's tegelijk draaien (elk een eigen QEMU-venster); de app waarschuwt
+als ze samen meer dan driekwart van het geheugen van je pc vragen. *Muis vastleggen* staat
+standaard aan: de muis blijft in het VM-venster zodra je erboven zweeft (vrijgeven:
+**Ctrl+Alt+G**). Zet je het uit, dan loopt de muis vrij tussen pc en VM. Vastleggen werkt
+op Windows en Linux met het GTK-scherm van QEMU; op macOS legt QEMU de muis zelf vast bij een klik.
+
 **Volledig scherm en LLM Hub in de VM:** de knop *Volledig scherm* start de VM de volgende
 keer schermvullend (in een draaiende VM wissel je met Ctrl+Alt+F). *LLM Hub automatisch
 installeren* haalt de nieuwste `LLMHub-Setup.exe` op en installeert hem stil in Windows bij
