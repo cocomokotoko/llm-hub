@@ -13,8 +13,8 @@ class VmWindow(tk.Toplevel):
         super().__init__(master)
         self.title("Virtuele machines")
         theme.window(self)
-        self.geometry(f"{theme.px(820)}x{theme.px(460)}")
-        self.minsize(theme.px(680), theme.px(360))
+        self.geometry(f"{theme.px(980)}x{theme.px(480)}")
+        self.minsize(theme.px(760), theme.px(380))
         self._build()
         self._vernieuw()
         self.bind("<Escape>", lambda e: self.destroy())
@@ -22,29 +22,38 @@ class VmWindow(tk.Toplevel):
 
     def _build(self):
         bar = ttk.Frame(self, style="Bar.TFrame",
-                        padding=(theme.px(12), theme.px(9)))
+                        padding=(theme.px(12), theme.px(9), theme.px(12), 0))
         bar.pack(fill=tk.X)
         theme.icon_button(bar, "Nieuwe VM...", "plus", self.nieuw).pack(
             side=tk.LEFT, padx=(0, 4))
         for tekst, cmd in (("Starten", self.starten), ("Afsluiten", self.afsluiten),
-                           ("Geforceerd stoppen", self.forceer),
-                           ("ISO kiezen...", self.iso),
-                           ("Windows 11-modus", self.win11),
-                           ("Setup nu laten doorgaan", self.bypass_nu)):
+                           ("Geforceerd stoppen", self.forceer)):
             ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
                 side=tk.LEFT, padx=(0, 4))
+        theme.icon_button(bar, "Verwijderen...", "trash", self.verwijder).pack(
+            side=tk.LEFT, padx=(0, 4))
         theme.icon_button(bar, "Verversen", "refresh", self._vernieuw).pack(
             side=tk.RIGHT)
+        bar2 = ttk.Frame(self, style="Bar.TFrame",
+                         padding=(theme.px(12), theme.px(4), theme.px(12), theme.px(9)))
+        bar2.pack(fill=tk.X)
+        for tekst, cmd in (("ISO kiezen...", self.iso),
+                           ("Windows 11-modus", self.win11),
+                           ("Setup nu laten doorgaan", self.bypass_nu),
+                           ("Volledig scherm", self.volledig),
+                           ("LLM Hub automatisch installeren", self.auto_install)):
+            ttk.Button(bar2, text=tekst, style="Bar.TButton", command=cmd).pack(
+                side=tk.LEFT, padx=(0, 4))
         self.melding = ttk.Label(self, text="", style="Muted.TLabel",
                                  padding=(theme.px(16), theme.px(8)),
-                                 wraplength=theme.px(760), justify="left")
+                                 wraplength=theme.px(900), justify="left")
         self.melding.pack(fill=tk.X, side=tk.BOTTOM)
         body = ttk.Frame(self, padding=theme.px(16))
         body.pack(fill=tk.BOTH, expand=True)
         kol = ("naam", "status", "ram", "cpu", "schijf")
         self.tree = ttk.Treeview(body, columns=kol, show="headings",
                                  selectmode="browse")
-        for k, t, w, a in (("naam", "Naam", 220, "w"), ("status", "Status", 110, "w"),
+        for k, t, w, a in (("naam", "Naam", 220, "w"), ("status", "Status", 210, "w"),
                            ("ram", "RAM", 90, "e"), ("cpu", "CPU's", 70, "e"),
                            ("schijf", "Schijf", 90, "e")):
             self.tree.heading(k, text=t, anchor=a)
@@ -68,7 +77,9 @@ class VmWindow(tk.Toplevel):
                 continue
             self.tree.insert("", tk.END, iid=n, values=(
                 n, ("draait" if vm.is_running(n) else "gestopt")
-                + (" (Win 11)" if c.get("windows11") else ""),
+                + (" (Win 11)" if c.get("windows11") else "")
+                + (" +LLM Hub" if c.get("install_llmhub") else "")
+                + (" +vol" if c.get("fullscreen") else ""),
                 f"{c['ram_mb']} MB", c["cpus"], f"{c['disk_gb']} GB"))
         if sel and self.tree.exists(sel[0]):
             self.tree.selection_set(sel[0])
@@ -135,6 +146,51 @@ class VmWindow(tk.Toplevel):
             except vm.VmError as exc:
                 self.melding.config(text=f"FOUT: {exc}")
 
+    def verwijder(self):
+        n = self._gekozen()
+        if not n:
+            return
+        if vm.is_running(n):
+            self.melding.config(text=f"'{n}' draait nog. Sluit hem eerst af of stop hem.")
+            return
+        if not messagebox.askyesno(
+                "VM verwijderen",
+                f"'{n}' definitief verwijderen?\n\nDe virtuele schijf met alles "
+                "wat erop staat en alle instellingen van deze VM gaan verloren. "
+                "Dit kan niet ongedaan worden gemaakt.", icon="warning",
+                default="no", parent=self):
+            return
+        try:
+            self.melding.config(text=vm.delete(n))
+        except vm.VmError as exc:
+            self.melding.config(text=f"FOUT: {exc}")
+        self._vernieuw(stil=True)
+
+    def _wissel(self, sleutel, setter, aan_tekst, uit_tekst):
+        n = self._gekozen()
+        if not n:
+            return
+        nu = not vm.load(n).get(sleutel)
+        try:
+            setter(n, nu)
+        except vm.VmError as exc:
+            self.melding.config(text=f"FOUT: {exc}")
+            return
+        self.melding.config(text=aan_tekst if nu else uit_tekst)
+        self._vernieuw(stil=True)
+
+    def volledig(self):
+        self._wissel("fullscreen", vm.set_fullscreen,
+                     "Volledig scherm AAN bij de volgende start. In een draaiende "
+                     "VM wissel je met Ctrl+Alt+F.", "Volledig scherm uit.")
+
+    def auto_install(self):
+        self._wissel("install_llmhub", vm.set_install_llmhub,
+                     "LLM Hub wordt automatisch geinstalleerd bij de eerste keer "
+                     "inloggen in Windows (Windows 11-modus staat nu ook aan). "
+                     "Geldt voor een installatie die nog moet beginnen.",
+                     "Automatisch installeren van LLM Hub uit.")
+
     def bypass_nu(self):
         n = self._gekozen()
         if n:
@@ -187,14 +243,27 @@ class VmWindow(tk.Toplevel):
                             velden["ram_mb"].set("4096"), velden["disk_gb"].set("64"))
                         if w11.get() else None).grid(
             row=10, column=0, columnspan=2, sticky="w", pady=(0, theme.px(6)))
+        vol = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="Volledig scherm", variable=vol).grid(
+            row=13, column=0, columnspan=2, sticky="w")
+        inst = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="LLM Hub automatisch installeren in Windows",
+                        variable=inst, command=lambda: (w11.set(True), (
+                            velden["ram_mb"].set("4096"), velden["disk_gb"].set("64")))
+                        if inst.get() else None).grid(
+            row=14, column=0, columnspan=2, sticky="w")
         fout = ttk.Label(f, text="", style="Danger.TLabel", wraplength=theme.px(360))
-        fout.grid(row=11, column=0, columnspan=2, sticky="w")
+        fout.grid(row=15, column=0, columnspan=2, sticky="w")
 
         def maak():
             try:
                 vm.create(velden["naam"].get(), velden["ram_mb"].get(),
                           velden["cpus"].get(), velden["disk_gb"].get(),
                           velden["iso"].get().strip(), w11.get())
+                if vol.get():
+                    vm.set_fullscreen(velden["naam"].get().strip(), True)
+                if inst.get():
+                    vm.set_install_llmhub(velden["naam"].get().strip(), True)
             except vm.VmError as exc:
                 fout.config(text=str(exc))
                 return
@@ -202,7 +271,7 @@ class VmWindow(tk.Toplevel):
             self._vernieuw()
             self.melding.config(text="VM gemaakt. Kies hem en klik op Starten.")
         kn = ttk.Frame(f)
-        kn.grid(row=12, column=0, columnspan=2, sticky="e", pady=(theme.px(10), 0))
+        kn.grid(row=16, column=0, columnspan=2, sticky="e", pady=(theme.px(10), 0))
         ttk.Button(kn, text="Annuleren", command=win.destroy).pack(side=tk.RIGHT)
         ttk.Button(kn, text="Maken", style="Accent.TButton", command=maak).pack(
             side=tk.RIGHT, padx=(0, 6))

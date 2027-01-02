@@ -77,24 +77,45 @@ BYPASS_KEYS = ("BypassTPMCheck", "BypassSecureBootCheck", "BypassRAMCheck",
                "BypassStorageCheck", "BypassCPUCheck")
 
 
-def unattend_xml() -> str:
-    """autounattend.xml: zet de Windows 11-controles in Setup uit (alleen voor VM's).
+FIRST_LOGON_INSTALL = (
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"foreach($l in "
+    "'D','E','F','G','H','I','J','K','L'){ $p=$l+':\\LLMHub-Setup.exe'; "
+    "if(Test-Path $p){ Start-Process $p -ArgumentList '/S' -Wait; break } }\"")
 
-    Windows Setup leest dit bestand van elk aangesloten station en voert de
-    opdrachten uit voordat de systeemcontrole komt. Het is dezelfde
-    LabConfig-methode die Microsoft zelf noemt voor testmachines.
+
+def unattend_xml(bypass: bool = True, install_llmhub: bool = False) -> str:
+    """autounattend.xml voor het virtuele USB-station.
+
+    - bypass: zet de Windows 11-controles in Setup uit (LabConfig, alleen voor
+      VM's; dezelfde methode die Microsoft noemt voor testmachines).
+    - install_llmhub: installeert LLM Hub stil zodra je voor het eerst inlogt
+      (FirstLogonCommands), vanaf hetzelfde virtuele station.
     """
-    cmds = "".join(
-        f"<RunSynchronousCommand wcm:action=\"add\"><Order>{i}</Order>"
-        f"<Path>reg add HKLM\\SYSTEM\\Setup\\LabConfig /v {k} /t REG_DWORD "
-        f"/d 1 /f</Path></RunSynchronousCommand>"
-        for i, k in enumerate(BYPASS_KEYS, 1))
-    return ('<?xml version="1.0" encoding="utf-8"?>\n'
-            '<unattend xmlns="urn:schemas-microsoft-com:unattend"><settings pass="windowsPE">'
+    ns = ('xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State"')
+    kop = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<unattend xmlns="urn:schemas-microsoft-com:unattend">')
+    delen = []
+    if bypass:
+        cmds = "".join(
+            f"<RunSynchronousCommand wcm:action=\"add\"><Order>{i}</Order>"
+            f"<Path>reg add HKLM\\SYSTEM\\Setup\\LabConfig /v {k} /t REG_DWORD "
+            f"/d 1 /f</Path></RunSynchronousCommand>"
+            for i, k in enumerate(BYPASS_KEYS, 1))
+        delen.append(
+            '<settings pass="windowsPE">'
             '<component name="Microsoft-Windows-Setup" processorArchitecture="amd64" '
-            'publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" '
-            'xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">'
-            f'<RunSynchronous>{cmds}</RunSynchronous></component></settings></unattend>\n')
+            f'publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" {ns}>'
+            f'<RunSynchronous>{cmds}</RunSynchronous></component></settings>')
+    if install_llmhub:
+        delen.append(
+            '<settings pass="oobeSystem">'
+            '<component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" '
+            f'publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" {ns}>'
+            '<FirstLogonCommands><SynchronousCommand wcm:action="add"><Order>1</Order>'
+            f'<CommandLine>{FIRST_LOGON_INSTALL.replace("&", "&amp;")}</CommandLine>'
+            '<Description>LLM Hub installeren</Description>'
+            '</SynchronousCommand></FirstLogonCommands></component></settings>')
+    return kop + "".join(delen) + "</unattend>\n"
 
 
 def _qpath(p) -> str:
@@ -213,11 +234,52 @@ def set_iso(name: str, iso_path: str) -> None:
     _save(name, cfg)
 
 
+def guest_installer() -> Path:
+    """LLMHub-Setup.exe van de nieuwste release (lokaal bewaard voor de VM)."""
+    import updater
+    tag, _assets = updater.latest_release()
+    dest = VMS_DIR / "_cache" / f"LLMHub-Setup-{tag}.exe"
+    if not dest.is_file():
+        updater._download_to(updater._setup_url_for_tag(tag), dest)
+    return dest
+
+
+def _set_flag(name: str, sleutel: str, aan: bool) -> None:
+    cfg = load(name)
+    cfg[sleutel] = bool(aan)
+    _save(name, cfg)
+
+
+def set_fullscreen(name: str, aan: bool) -> None:
+    _set_flag(name, "fullscreen", aan)
+
+
+def set_install_llmhub(name: str, aan: bool) -> None:
+    """LLM Hub automatisch in Windows installeren (zet de Windows 11-modus aan)."""
+    if aan:
+        set_windows11(name, True)
+    _set_flag(name, "install_llmhub", aan)
+
+
+def delete(name: str) -> str:
+    """Verwijder een VM met schijf en instellingen. Een draaiende VM niet."""
+    load(name)
+    if is_running(name):
+        raise VmError(f"'{name}' draait nog. Sluit hem eerst af of stop hem.")
+    d = vm_dir(name).resolve()
+    if d.parent != VMS_DIR.resolve() or not (d / "vm.json").is_file():
+        raise VmError("Onverwacht pad; niets verwijderd.")
+    shutil.rmtree(d)
+    return f"VM '{name}' verwijderd (schijf en instellingen)."
+
+
 def set_windows11(name: str, aan: bool) -> None:
     cfg = load(name)
     if aan and (cfg.get("arch") or host_arch()) != "x86_64":
         raise VmError("De Windows 11-modus is voor x86-64 computers.")
     cfg["windows11"] = bool(aan)
+    if not aan:
+        cfg["install_llmhub"] = False  # hangt van de Windows-modus af
     _save(name, cfg)
 
 
@@ -254,6 +316,8 @@ def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int
     else:
         cmd += ["-machine", "q35", "-cpu", "max",
                 "-vga", "std" if cfg.get("windows11") else "virtio"]
+    if cfg.get("fullscreen"):
+        cmd += ["-full-screen"]
     if cfg.get("windows11") and arch == "x86_64":
         if uefi:  # (code, vars-kopie van deze VM)
             cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={_qpath(uefi[0])}",
@@ -335,10 +399,24 @@ def start(name: str) -> str:
     d = vm_dir(name)
     port = _free_port()
     unattend = uefi = None
+    waarschuwing = ""
     if cfg.get("windows11"):
         unattend = d / "unattend"
         unattend.mkdir(exist_ok=True)
-        (unattend / "autounattend.xml").write_text(unattend_xml(), encoding="utf-8")
+        (unattend / "autounattend.xml").write_text(
+            unattend_xml(True, bool(cfg.get("install_llmhub"))), encoding="utf-8")
+        doel = unattend / "LLMHub-Setup.exe"
+        if cfg.get("install_llmhub"):
+            try:
+                bron = guest_installer()
+                if not doel.is_file() or doel.stat().st_size != bron.stat().st_size:
+                    shutil.copyfile(bron, doel)
+            except Exception as exc:
+                waarschuwing = (f" LET OP: de LLM Hub-installer kon niet worden "
+                                f"opgehaald ({exc}); dan wordt hij niet automatisch "
+                                "geinstalleerd.")
+        elif doel.is_file():
+            doel.unlink()
         gevonden = _find_uefi_x86()
         if gevonden:
             vars_kopie = d / "uefi_vars.fd"
@@ -371,7 +449,12 @@ def start(name: str) -> str:
                "Boot: klik in het VM-scherm, druk Shift+F10 en typ de twee "
                "reg add-opdrachten uit de README, sluit met exit en klik "
                "Vorige en dan weer Volgende.")
-    return f"VM '{name}' gestart." + tip
+    if cfg.get("fullscreen"):
+        tip += " Volledig scherm: verlaten of terugkeren met Ctrl+Alt+F."
+    if cfg.get("install_llmhub") and not waarschuwing:
+        tip += (" LLM Hub wordt automatisch geinstalleerd bij de eerste keer "
+                "inloggen in Windows.")
+    return f"VM '{name}' gestart." + tip + waarschuwing
 
 
 def _qmp(port: int, command: str) -> None:
@@ -471,7 +554,9 @@ def status(name: str) -> str:
     return (f"{name}: {'draait' if is_running(name) else 'gestopt'}, "
             f"{cfg['ram_mb']} MB RAM, {cfg['cpus']} cpu, {cfg['disk_gb']} GB schijf"
             + (f", ISO: {Path(cfg['iso']).name}" if cfg.get("iso") else "")
-            + (", Windows 11-modus" if cfg.get("windows11") else ""))
+            + (", Windows 11-modus" if cfg.get("windows11") else "")
+            + (", volledig scherm" if cfg.get("fullscreen") else "")
+            + (", installeert LLM Hub" if cfg.get("install_llmhub") else ""))
 
 
 # ---------------------------------------------------------------- AI-tools

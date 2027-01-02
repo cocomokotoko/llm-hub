@@ -87,7 +87,14 @@ Linux: `sudo apt install qemu-system-x86 qemu-utils`). VM's staan in
 `~/.llm_hub/vms/`. Versnelling via KVM, HVF of WHPX, anders software-emulatie.
 Het netwerk is alleen uitgaand (NAT). De AI mag VM's maken, starten en netjes
 afsluiten (`vm_create`, `vm_start`, `vm_stop`, `vm_list`, `vm_status`), maar niet
-verwijderen; dat doe je zelf door de map van de VM te wissen.
+verwijderen; dat doe jij zelf met de knop **Verwijderen...** in het VM-venster (met bevestiging;
+een draaiende VM kan niet verwijderd worden).
+
+**Volledig scherm en LLM Hub in de VM:** de knop *Volledig scherm* start de VM de volgende
+keer schermvullend (in een draaiende VM wissel je met Ctrl+Alt+F). *LLM Hub automatisch
+installeren* haalt de nieuwste `LLMHub-Setup.exe` op en installeert hem stil in Windows bij
+de eerste keer inloggen na de installatie (werkt samen met de Windows 11-modus, die dan
+ook aangaat).
 
 **Windows 11 in een VM:** zet de *Windows 11-modus* aan (vinkje bij een nieuwe VM, of de
 knop in het VM-venster). De VM krijgt dan UEFI (als QEMU die meelevert), schijf en

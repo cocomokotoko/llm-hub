@@ -171,6 +171,103 @@ class LifecycleTests(Base):
             self.assertIn("QEMU is niet gevonden", vm.vm_start("demo"))
 
 
+class NewFeatureTests(Base):
+    def w11(self, name="w"):
+        with mock.patch.object(vm, "host_arch", return_value="x86_64"):
+            return self.fake_create(name, windows11=True)
+
+    def test_fullscreen_flag_in_command(self):
+        self.w11()
+        vm.set_fullscreen("w", True)
+        c = vm.build_command(vm.load("w"), "q", Path("d"), Path("p"), 1,
+                             plat="linux", arch="x86_64")
+        self.assertIn("-full-screen", c)
+        vm.set_fullscreen("w", False)
+        c = vm.build_command(vm.load("w"), "q", Path("d"), Path("p"), 1,
+                             plat="linux", arch="x86_64")
+        self.assertNotIn("-full-screen", c)
+
+    def test_unattend_variants_are_valid_xml(self):
+        import xml.dom.minidom as md
+        for bypass in (True, False):
+            for inst in (True, False):
+                md.parseString(vm.unattend_xml(bypass, inst))
+        x = vm.unattend_xml(False, True)
+        self.assertIn("FirstLogonCommands", x)
+        self.assertNotIn("LabConfig", x)
+        self.assertIn("LLMHub-Setup.exe", x)
+        self.assertNotIn("FirstLogonCommands", vm.unattend_xml())
+
+    def test_install_turns_on_windows_mode_and_off_follows(self):
+        self.w11()
+        vm.set_windows11("w", False)
+        vm.set_install_llmhub("w", True)
+        self.assertTrue(vm.load("w")["windows11"])
+        self.assertTrue(vm.load("w")["install_llmhub"])
+        vm.set_windows11("w", False)
+        self.assertFalse(vm.load("w")["install_llmhub"])
+
+    def test_start_copies_installer_and_writes_autounattend(self):
+        self.w11()
+        vm.set_install_llmhub("w", True)
+        bron = self.tmp / "Setup.exe"
+        bron.write_bytes(b"MZ" * 10)
+        d = vm.vm_dir("w")
+
+        class P:
+            def __init__(s, cmd, **k):
+                (d / "vm.pid").write_text("4242")
+
+            def poll(s):
+                return None
+        with mock.patch.object(vm, "find_tool", return_value="/bin/q"), \
+                mock.patch.object(vm, "guest_installer", return_value=bron), \
+                mock.patch.object(vm, "_find_uefi_x86", return_value=None), \
+                mock.patch.object(vm.subprocess, "Popen", P):
+            uit = vm.start("w")
+        self.assertIn("automatisch geinstalleerd", uit)
+        self.assertEqual((d / "unattend" / "LLMHub-Setup.exe").read_bytes(), b"MZ" * 10)
+        self.assertIn("FirstLogonCommands",
+                      (d / "unattend" / "autounattend.xml").read_text())
+
+    def test_installer_download_failure_is_reported_not_fatal(self):
+        self.w11()
+        vm.set_install_llmhub("w", True)
+        d = vm.vm_dir("w")
+
+        class P:
+            def __init__(s, cmd, **k):
+                (d / "vm.pid").write_text("4242")
+
+            def poll(s):
+                return None
+        with mock.patch.object(vm, "find_tool", return_value="/bin/q"), \
+                mock.patch.object(vm, "guest_installer", side_effect=OSError("offline")), \
+                mock.patch.object(vm, "_find_uefi_x86", return_value=None), \
+                mock.patch.object(vm.subprocess, "Popen", P):
+            uit = vm.start("w")
+        self.assertIn("gestart", uit)
+        self.assertIn("LET OP", uit)
+
+    def test_delete(self):
+        self.w11()
+        d = vm.vm_dir("w")
+        (d / "vm.pid").write_text(str(os.getpid()))
+        if os.name == "posix":
+            with self.assertRaises(vm.VmError):  # draait nog
+                vm.delete("w")
+            (d / "vm.pid").unlink()
+        self.assertIn("verwijderd", vm.delete("w"))
+        self.assertFalse(d.exists())
+        self.assertEqual(vm.list_vms(), [])
+        with self.assertRaises(vm.VmError):
+            vm.delete("w")
+
+    def test_delete_refuses_path_tricks(self):
+        with self.assertRaises(vm.VmError):
+            vm.delete("../x")
+
+
 class BypassKeysTests(unittest.TestCase):
     def test_keys_for_letters_symbols_and_case(self):
         self.assertEqual(vm.keys_for("a-B"), [["a"], ["minus"], ["shift", "b"]])
@@ -246,6 +343,7 @@ class AiToolTests(unittest.TestCase):
         for naam in vm.TOOLS:
             self.assertIn(naam, agent.TOOLS_DOC)
             self.assertIn(naam, agent.SYSTEM_PROMPT)
+        # verwijderen blijft bewust alleen voor de gebruiker (knop met bevestiging)
         self.assertFalse([n for n in vm.TOOLS if "delete" in n or "remove" in n])
 
     def test_tool_errors_are_text(self):
