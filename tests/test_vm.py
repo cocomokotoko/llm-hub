@@ -171,6 +171,59 @@ class LifecycleTests(Base):
             self.assertIn("QEMU is niet gevonden", vm.vm_start("demo"))
 
 
+class BypassKeysTests(unittest.TestCase):
+    def test_keys_for_letters_symbols_and_case(self):
+        self.assertEqual(vm.keys_for("a-B"), [["a"], ["minus"], ["shift", "b"]])
+        self.assertEqual(vm.keys_for("\\/ 1"), [["backslash"], ["slash"], ["spc"], ["1"]])
+        with self.assertRaises(vm.VmError):
+            vm.keys_for("é")
+
+    def test_all_bypass_commands_can_be_typed(self):
+        for cmd in vm.BYPASS_COMMANDS:
+            self.assertTrue(vm.keys_for(cmd))
+
+    def test_usb_drive_is_removable(self):
+        c = vm.build_command({"name": "w", "ram_mb": 4096, "cpus": 2, "disk_gb": 64,
+                              "iso": "", "windows11": True}, "q", Path("d"), Path("p"),
+                             1, plat="linux", arch="x86_64", unattend_dir="/u")
+        self.assertIn("usb-storage,drive=unatt,removable=on", " ".join(c))
+
+    def test_qmp_protocol_against_fake_server(self):
+        import json
+        import socket
+        import threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        ontvangen = []
+
+        def serve():
+            c, _ = srv.accept()
+            f = c.makefile("rw", encoding="utf-8", newline="\n")
+            f.write('{"QMP": {}}\n')
+            f.flush()
+            for regel in f:
+                ontvangen.append(json.loads(regel))
+                f.write('{"return": {}}\n')
+                f.flush()
+        threading.Thread(target=serve, daemon=True).start()
+        vm._qmp_keys(srv.getsockname()[1], [["shift", "f10"], 0, ["a"]], pauze=0)
+        srv.close()
+        self.assertEqual(ontvangen[0]["execute"], "qmp_capabilities")
+        self.assertEqual([k["data"] for k in ontvangen[1]["arguments"]["keys"]],
+                         ["shift", "f10"])
+        self.assertEqual(len(ontvangen), 3)
+
+    def test_needs_running_vm(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(vm, "VMS_DIR", Path(tmp)):
+            (Path(tmp) / "w").mkdir()
+            (Path(tmp) / "w" / "vm.json").write_text(
+                '{"name":"w","ram_mb":1,"cpus":1,"disk_gb":1}')
+            with self.assertRaises(vm.VmError):
+                vm.bypass_windows11_now("w")
+
+
 class NoConsoleTests(Base):
     def test_no_console_window_flags_on_windows(self):
         with mock.patch.object(vm, "IS_WINDOWS", True):

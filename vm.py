@@ -261,7 +261,7 @@ def build_command(cfg: dict, qemu: str, disk: Path, pidfile: Path, qmp_port: int
         if unattend_dir:  # Setup vindt autounattend.xml op dit virtuele USB-station
             cmd += ["-drive", f"file=fat:ro:{_qpath(unattend_dir)},format=raw,"
                               "if=none,id=unatt,readonly=on",
-                    "-device", "qemu-xhci", "-device", "usb-storage,drive=unatt"]
+                    "-device", "qemu-xhci", "-device", "usb-storage,drive=unatt,removable=on"]
     if cfg.get("iso"):
         cmd += ["-cdrom", cfg["iso"], "-boot", "order=dc"]
     return cmd
@@ -382,6 +382,70 @@ def _qmp(port: int, command: str) -> None:
             f.write(json.dumps({"execute": cmd}) + "\n")
             f.flush()
             f.readline()
+
+
+BYPASS_COMMANDS = [
+    r"reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f",
+    r"reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f",
+    "exit",
+]
+_SPECIAL = {" ": "spc", "\\": "backslash", "/": "slash", "-": "minus", "_": "minus"}
+
+
+def keys_for(tekst: str) -> list:
+    """Toetsen (qcode-lijsten) om `tekst` te typen op een US-toetsenbord."""
+    uit = []
+    for ch in tekst:
+        if ch.isalpha() and ch.isascii():
+            uit.append((["shift", ch.lower()] if ch.isupper() else [ch]))
+        elif ch.isdigit():
+            uit.append([ch])
+        elif ch == "_":
+            uit.append(["shift", "minus"])
+        elif ch in _SPECIAL:
+            uit.append([_SPECIAL[ch]])
+        else:
+            raise VmError(f"Teken '{ch}' kan niet getypt worden.")
+    return uit
+
+
+def _qmp_keys(port: int, toetsen: list, pauze: float = 0.06) -> None:
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        f = s.makefile("rw", encoding="utf-8", newline="\n")
+        f.readline()
+        f.write(json.dumps({"execute": "qmp_capabilities"}) + "\n")
+        f.flush()
+        f.readline()
+        for keys in toetsen:
+            if isinstance(keys, (int, float)):
+                time.sleep(keys)
+                continue
+            opdracht = {"execute": "send-key", "arguments": {
+                "keys": [{"type": "qcode", "data": k} for k in keys],
+                "hold-time": 40}}
+            f.write(json.dumps(opdracht) + "\n")
+            f.flush()
+            f.readline()
+            time.sleep(pauze)
+
+
+def bypass_windows11_now(name: str) -> str:
+    """Typ de TPM/Secure Boot-bypass in de draaiende VM (Shift+F10 in Setup).
+
+    Werkt als Windows Setup op het systeemcontrole-scherm staat en het
+    toetsenbord op Verenigde Staten (US) staat.
+    """
+    load(name)
+    if not is_running(name):
+        raise VmError("Start de VM eerst en wacht tot Windows Setup de "
+                      "melding over de systeemvereisten toont.")
+    port = int((vm_dir(name) / "qmp.port").read_text())
+    reeks = [["shift", "f10"], 2.5]
+    for cmd in BYPASS_COMMANDS:
+        reeks += keys_for(cmd) + [["ret"], 1.2]
+    _qmp_keys(port, reeks)
+    return ("Opdrachten getypt in de VM. Klik in Windows Setup op Vorige en "
+            "daarna op Volgende.")
 
 
 def stop(name: str, force: bool = False) -> str:

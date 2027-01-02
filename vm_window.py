@@ -29,7 +29,8 @@ class VmWindow(tk.Toplevel):
         for tekst, cmd in (("Starten", self.starten), ("Afsluiten", self.afsluiten),
                            ("Geforceerd stoppen", self.forceer),
                            ("ISO kiezen...", self.iso),
-                           ("Windows 11-modus", self.win11)):
+                           ("Windows 11-modus", self.win11),
+                           ("Setup nu laten doorgaan", self.bypass_nu)):
             ttk.Button(bar, text=tekst, style="Bar.TButton", command=cmd).pack(
                 side=tk.LEFT, padx=(0, 4))
         theme.icon_button(bar, "Verversen", "refresh", self._vernieuw).pack(
@@ -133,6 +134,12 @@ class VmWindow(tk.Toplevel):
                 self.melding.config(text="ISO gekoppeld; geldt bij de volgende start.")
             except vm.VmError as exc:
                 self.melding.config(text=f"FOUT: {exc}")
+
+    def bypass_nu(self):
+        n = self._gekozen()
+        if n:
+            self._bg(lambda: vm.bypass_windows11_now(n),
+                     "Bezig met typen in de VM - raak het VM-venster niet aan...")
 
     def win11(self):
         n = self._gekozen()

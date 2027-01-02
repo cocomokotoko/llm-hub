@@ -95,6 +95,10 @@ netwerk waar Windows zelf stuurprogramma's voor heeft, en een virtueel USB-stati
 een `autounattend.xml` waarmee Setup de TPM-, Secure Boot-, RAM-, schijf- en CPU-controle
 over slaat. Gebruik minstens 4096 MB, 2 processors en 64 GB schijf.
 
+Met de knop **Setup nu laten doorgaan** typt de app die opdrachten zelf in de draaiende VM
+(Shift+F10, de twee `reg add`-regels, `exit`); klik daarna in Setup op Vorige en Volgende.
+Dat werkt met een US-toetsenbord in Setup.
+
 Blokkeert Setup toch op TPM of Secure Boot (nieuwere Windows-versies kunnen de
 automatische methode negeren)? Klik in het VM-scherm op de foutmelding, druk
 **Shift+F10** en typ:
